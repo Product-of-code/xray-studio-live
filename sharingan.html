@@ -559,12 +559,12 @@ button:focus-visible, input:focus-visible {
       <div class="layer" data-part="cornea"><i class="swatch" style="--swatch:#e7f7ff"></i><button type="button" class="part-name" data-select="cornea">Cornea</button><input type="checkbox" data-layer="cornea" checked /></div>
       <div class="layer" data-part="iris"><i class="swatch" style="--swatch:#3aa0b8"></i><button type="button" class="part-name" data-select="iris">Iris</button><input type="checkbox" data-layer="iris" checked /></div>
       <div class="layer" data-part="pupil"><i class="swatch" style="--swatch:#2a211c"></i><button type="button" class="part-name" data-select="pupil">Pupil</button><input type="checkbox" data-layer="pupil" checked /></div>
-      <div class="layer" data-part="lens"><i class="swatch" style="--swatch:#f4fbff"></i><button type="button" class="part-name" data-select="lens">Lens</button><input type="checkbox" data-layer="lens" /></div>
+      <div class="layer" data-part="lens"><i class="swatch" style="--swatch:#f4fbff"></i><button type="button" class="part-name" data-select="lens">Lens</button><input type="checkbox" data-layer="lens" checked /></div>
       <div class="layer" data-part="sclera"><i class="swatch" style="--swatch:#d7f4ff"></i><button type="button" class="part-name" data-select="sclera">Sclera</button><input type="checkbox" data-layer="sclera" checked /></div>
-      <div class="layer" data-part="choroid"><i class="swatch" style="--swatch:#6e2a3a"></i><button type="button" class="part-name" data-select="choroid">Choroid</button><input type="checkbox" data-layer="choroid" /></div>
+      <div class="layer" data-part="choroid"><i class="swatch" style="--swatch:#6e2a3a"></i><button type="button" class="part-name" data-select="choroid">Choroid</button><input type="checkbox" data-layer="choroid" checked /></div>
       <div class="layer" data-part="retina"><i class="swatch" style="--swatch:#5a3030"></i><button type="button" class="part-name" data-select="retina">Retina</button><input type="checkbox" data-layer="retina" /></div>
       <div class="layer" data-part="vessels"><i class="swatch" style="--swatch:#ff6a6a"></i><button type="button" class="part-name" data-select="vessels">Blood vessels</button><input type="checkbox" data-layer="vessels" /></div>
-      <div class="layer" data-part="nerve"><i class="swatch" style="--swatch:#f3e7d8"></i><button type="button" class="part-name" data-select="nerve">Optic nerve</button><input type="checkbox" data-layer="nerve" /></div>
+      <div class="layer" data-part="nerve"><i class="swatch" style="--swatch:#f3e7d8"></i><button type="button" class="part-name" data-select="nerve">Optic nerve</button><input type="checkbox" data-layer="nerve" checked /></div>
       <div class="layer" data-part="muscles"><i class="swatch" style="--swatch:#f0c9d4"></i><button type="button" class="part-name" data-select="muscles">Muscles</button><input type="checkbox" data-layer="muscles" /></div>
       <div class="layer" data-part="vitreous"><i class="swatch" style="--swatch:#d7ecff"></i><button type="button" class="part-name" data-select="vitreous">Vitreous</button><input type="checkbox" data-layer="vitreous" /></div>
       <div class="layer" data-part="lids"><i class="swatch" style="--swatch:#f6e7ee"></i><button type="button" class="part-name" data-select="lids">Lids</button><input type="checkbox" data-layer="lids" /></div>
@@ -586,7 +586,7 @@ button:focus-visible, input:focus-visible {
       <div class="slider"><label for="hue">Iris hue</label><span class="val" id="hue-val">0°</span><input id="hue" type="range" min="-80" max="80" step="1" value="0" /></div>
       <div class="slider"><label for="solidity-all">Solidity</label><span class="val" id="solidity-all-val">Glass</span><input id="solidity-all" type="range" min="0" max="1" step="0.01" value="0" /></div>
       <label class="check"><input id="labels-toggle" type="checkbox" /><span>Labels</span></label>
-      <label class="check"><input id="spin-toggle" type="checkbox" /><span>Idle orbit</span></label>
+      <label class="check"><input id="spin-toggle" type="checkbox" checked /><span>Idle orbit</span></label>
       <button type="button" class="text-btn" id="reset-glass">Reset glass</button>
     </div>
     <div class="tab-page" id="page-fit">
@@ -936,11 +936,11 @@ void main() {
   float spec = pow(clamp(dot(N, H), 0.0, 1.0), 80.0);
   vec3 tint = hueShift(uColor, uHue);
   float shimmer = 0.5 + 0.5 * sin(dot(vWorld, vec3(0.6, 1.2, 0.4)) * 3.0 - uTime * 0.7);
-  vec3 rim = mix(vec3(0.65, 0.9, 1.0), vec3(1.0, 0.78, 0.86), shimmer * 0.35);
+  vec3 rim = mix(tint, vec3(1.0, 0.9, 0.88), 0.42 + shimmer * 0.08);
   vec3 col = tint * (0.16 + 0.55 * diff) * uBody;
-  col += rim * fres * 0.9 * uRim;
-  col += vec3(0.85, 0.96, 1.0) * fres * fres * 0.55 * uRim;
-  col += vec3(1.0) * spec * 0.65 * uRim;
+  col += rim * fres * 0.95 * uRim;
+  col += tint * fres * fres * 0.45 * uRim;
+  col += vec3(1.0, 0.94, 0.92) * spec * 0.7 * uRim;
   if (uVein > 0.5) {
     float n = hash(floor(normalize(vLocal) * 18.0));
     col += rim * smoothstep(0.72, 0.95, n) * 0.35;
@@ -1002,32 +1002,40 @@ float tomoe(vec2 p, float a0) {
 }
 
 void main() {
+  vec3 V = normalize(cameraPosition - vWorld);
   vec2 p = vLocal.xy / uIrisScale;
   float rad = length(p);
   float pupil = clamp(uPupil, 0.18, 0.36);
   if (rad < pupil * 0.82 || rad > 1.0) discard;
+  vec2 viewOff = V.xy;
+  vec2 pRing = p + viewOff * 0.018;
+  vec2 pMark = p + viewOff * 0.042;
   float ang = atan(p.y, p.x);
-  float edge = smoothstep(0.78, 1.0, rad);
+  float shade = smoothstep(0.55, 1.0, rad);
   vec3 core = vec3(1.0, 0.188, 0.188);
   vec3 mid = vec3(0.824, 0.110, 0.110);
-  vec3 crimson = vec3(0.42, 0.015, 0.03);
-  vec3 col = mix(core, mid, smoothstep(0.05, 0.82, rad));
-  col = mix(col, crimson, edge);
+  vec3 crimson = vec3(0.32, 0.012, 0.025);
+  vec3 col = mix(core, mid, smoothstep(0.08, 0.8, rad));
+  col = mix(col, crimson, shade * shade);
   float streak = pow(0.5 + 0.5 * sin(ang * 64.0), 10.0);
   float streak2 = pow(0.5 + 0.5 * sin(ang * 128.0 + 1.7), 14.0);
-  col *= 0.94 + 0.07 * streak + 0.04 * streak2;
-  vec2 hot = p - vec2(-0.12, 0.16);
-  float spot = exp(-dot(hot, hot) * 9.0);
-  col += vec3(1.0, 0.55, 0.5) * spot * 0.22;
-  float ring = abs(rad - 0.64) - 0.011;
-  float ink = ring;
-  ink = min(ink, tomoe(p, uPattern));
-  ink = min(ink, tomoe(p, uPattern + 2.094395));
-  ink = min(ink, tomoe(p, uPattern + 4.188790));
+  col *= 0.93 + 0.08 * streak + 0.04 * streak2;
+  vec2 hot = p - vec2(-0.1, 0.14);
+  float spot = exp(-dot(hot, hot) * 11.0);
+  col += vec3(1.0, 0.62, 0.58) * spot * 0.18;
+  vec3 N = normalize(vNormalW);
+  float ndl = clamp(dot(N, normalize(vec3(-0.3, 0.55, 0.78))), 0.0, 1.0);
+  col *= 0.8 + 0.2 * ndl;
+  float ring = abs(length(pRing) - 0.64) - 0.011;
+  float limbus = abs(rad - 0.975) - 0.012;
+  float ink = min(ring, limbus);
+  ink = min(ink, tomoe(pMark, uPattern));
+  ink = min(ink, tomoe(pMark, uPattern + 2.094395));
+  ink = min(ink, tomoe(pMark, uPattern + 4.188790));
   float mark = 1.0 - smoothstep(-0.006, 0.008, ink);
   col = mix(col, vec3(0.0), mark);
   col = hueShift(col, uHue);
-  col *= 0.9 + uGlow * 0.1;
+  col *= 0.92 + uGlow * 0.08;
   float alpha = clamp(uOpacity, 0.0, 1.0);
   gl_FragColor = vec4(col, alpha);
 }
@@ -1049,14 +1057,14 @@ void main() {
   if (!gl_FrontFacing) N = -N;
   vec3 V = normalize(cameraPosition - vWorld);
   float ndv = clamp(dot(N, V), 0.0, 1.0);
-  float fres = pow(1.0 - ndv, 5.0);
-  vec2 catchP = vLocal.xy - vec2(-0.1, 0.14);
-  float catch = exp(-dot(catchP, catchP) / 0.01);
-  vec3 col = vec3(1.0, 0.94, 0.93) * catch * 0.7;
-  col += vec3(1.0, 0.86, 0.86) * fres * 0.05;
-  col += vec3(1.0, 0.9, 0.9) * fres * uHighlight * 0.08;
-  float alpha = clamp(catch * 0.55 + fres * 0.04, 0.0, 0.7);
-  alpha = mix(alpha, 0.85, uSolid) * clamp(uOpacity, 0.35, 1.0);
+  float fres = pow(1.0 - ndv, 2.2);
+  vec3 L = normalize(vec3(-0.45, 0.72, 0.55));
+  float spec = pow(clamp(dot(N, normalize(L + V)), 0.0, 1.0), 120.0);
+  vec3 col = vec3(1.0, 0.78, 0.74) * fres * 0.7;
+  col += vec3(1.0, 0.96, 0.94) * spec * 2.1;
+  col += vec3(1.0, 0.86, 0.84) * fres * uHighlight * 0.2;
+  float alpha = clamp(fres * 0.62 + spec * 1.15, 0.0, 0.9);
+  alpha = mix(alpha, 0.95, uSolid) * clamp(uOpacity, 0.35, 1.0);
   gl_FragColor = vec4(col, alpha);
 }
 `
@@ -1279,11 +1287,11 @@ function shellGeometry(radius, theta0, theta1, rows, cols, phi0 = 0, phi1 = Math
   return geo;
 }
 function corneaGeometry() {
-  const radius = 0.7;
-  const centerZ = 0.48;
+  const radius = 0.96;
+  const centerZ = 0.26;
   const rows = 36;
-  const cols = 64;
-  const thetaMax = 0.78;
+  const cols = 72;
+  const thetaMax = 1.02;
   const positions = [];
   const uvs = [];
   const indices = [];
@@ -1323,10 +1331,10 @@ function irisGeometry() {
   for (let i = 0; i <= rows; i += 1) {
     const t = i / rows;
     const rad = inner + (IRIS_R - inner) * t;
-    const dip = (1 - t) ** 1.35 * 0.07;
+    const dip = (1 - t) ** 1.15 * 0.2;
     for (let j = 0; j <= cols; j += 1) {
       const phi = j / cols * Math.PI * 2;
-      positions.push(Math.cos(phi) * rad, Math.sin(phi) * rad, 0.46 - dip * 0.35);
+      positions.push(Math.cos(phi) * rad, Math.sin(phi) * rad, 0.64 - dip);
       uvs.push(j / cols, t);
     }
   }
@@ -1551,7 +1559,7 @@ function buildEye() {
     gaze.add(layers[name]);
   }
   const sclera = tag(
-    new THREE3.Mesh(shellGeometry(1, 1.05, Math.PI, 48, 72), kit.glass({ color: "#10080c", alpha: 0.04, fresnel: 6.0, rim: 0.12, body: 0.08 })),
+    new THREE3.Mesh(shellGeometry(1, 0.92, Math.PI, 64, 96), kit.glass({ color: "#e23a48", alpha: 0.28, fresnel: 2.0, rim: 1.15, body: 0.5 })),
     "sclera",
     order.sclera
   );
@@ -1592,7 +1600,8 @@ function buildEye() {
   const cornea = tag(new THREE3.Mesh(corneaGeometry(), corneaMat), "cornea", order.cornea);
   cornea.visible = false;
   const corneaWet = tag(new THREE3.Mesh(corneaGeometry(), kit.corneaWet), "cornea", order.cornea + 1);
-  corneaWet.scale.setScalar(1.004);
+  corneaWet.scale.setScalar(1.02);
+  corneaWet.material.depthTest = true;
   layers.cornea.add(cornea, corneaWet);
   const iris = tag(new THREE3.Mesh(irisGeometry(), kit.iris), "iris", order.iris);
   iris.userData.bloom = false;
@@ -1607,8 +1616,8 @@ function buildEye() {
     depthWrite: false,
     toneMapped: false
   });
-  const halo = new THREE3.Mesh(new THREE3.CircleGeometry(IRIS_R * 1.16, 80), haloMat);
-  halo.position.z = 0.4;
+  const halo = new THREE3.Mesh(new THREE3.CircleGeometry(IRIS_R * 1.08, 80), haloMat);
+  halo.position.z = 0.36;
   halo.renderOrder = 3;
   halo.userData.bloom = true;
   halo.userData.baseBloom = true;
@@ -1672,7 +1681,7 @@ function buildEye() {
     const t = i / 8;
     nervePts.push(root.clone().addScaledVector(out, t * 1.45).add(new THREE3.Vector3(t * 0.18, t * 0.08, -t * 0.15)));
   }
-  const nerve = tag(new THREE3.Mesh(tube(nervePts, 0.055, 10), kit.glass({ color: "#e7d4c4", alpha: 0.32, fresnel: 2.2 })), "nerve", order.nerve);
+  const nerve = tag(new THREE3.Mesh(tube(nervePts, 0.055, 10), kit.glass({ color: "#d46a72", alpha: 0.38, fresnel: 2.0 })), "nerve", order.nerve);
   nerve.userData.bloom = false;
   nerve.userData.baseBloom = false;
   layers.nerve.add(nerve);
@@ -1928,18 +1937,18 @@ renderer.outputColorSpace = THREE4.SRGBColorSpace;
 renderer.toneMapping = THREE4.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
 var scene = new THREE4.Scene();
-scene.environmentIntensity = 0.22;
+scene.environmentIntensity = 0.38;
 var pmrem = new THREE4.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
 pmrem.dispose();
 var camera = new THREE4.PerspectiveCamera(26, 1, 0.05, 40);
-camera.position.set(0.02, 0.05, 7.05);
+camera.position.set(1.8, 0.42, 6.4);
 var controls = new OrbitControls(camera, canvas);
 controls.target.set(0, 0, 0);
 controls.enableDamping = true;
 controls.dampingFactor = 0.06;
-controls.autoRotate = false;
-controls.autoRotateSpeed = 0.6;
+controls.autoRotate = !reduceMotion;
+controls.autoRotateSpeed = 0.32;
 controls.minDistance = 1.05;
 controls.maxDistance = 8;
 controls.update();
@@ -2455,9 +2464,11 @@ function bindUi() {
     state.blinks = event.target.checked;
   });
   const spin = document.getElementById("spin-toggle");
+  state.autoRotate = spin.checked && !reduceMotion;
+  if (!state.webcam && !params.has("yaw")) controls.autoRotate = state.autoRotate;
   spin.addEventListener("change", () => {
-    state.autoRotate = spin.checked;
-    if (!state.webcam) controls.autoRotate = spin.checked;
+    state.autoRotate = spin.checked && !reduceMotion;
+    if (!state.webcam) controls.autoRotate = state.autoRotate;
   });
   document.querySelectorAll("[data-select]").forEach((button) => {
     button.addEventListener("click", () => togglePart(button.dataset.select));
@@ -2614,6 +2625,15 @@ function updateEye(time, dt) {
   } else if (state.gaze && cursor.active) {
     aimX = cursor.x;
     aimY = cursor.y;
+  } else if (!state.webcam && state.gaze) {
+    const look = Number(params.get("look"));
+    if (Number.isFinite(look)) {
+      aimX = look;
+      aimY = Number(params.get("looky")) || 0.06;
+    } else if (!reduceMotion) {
+      aimX = Math.sin(time * 0.33) * 0.9;
+      aimY = Math.sin(time * 0.21 + 1.2) * 0.32;
+    }
   }
   if (state.webcam) {
     if (tracked) {
@@ -2643,8 +2663,8 @@ function updateEye(time, dt) {
   }
   const jx = time < saccade.until ? saccade.x : 0;
   const jy = time < saccade.until ? saccade.y : 0;
-  lookTarget.x = THREE4.MathUtils.clamp(aimX * 0.42 + jx, -0.55, 0.55);
-  lookTarget.y = THREE4.MathUtils.clamp(aimY * 0.32 + jy, -0.38, 0.38);
+  lookTarget.x = THREE4.MathUtils.clamp(aimX * 0.62 + jx, -0.72, 0.72);
+  lookTarget.y = THREE4.MathUtils.clamp(aimY * 0.4 + jy, -0.42, 0.42);
   const k = 1 - Math.exp(-7 * dt);
   eye.gaze.rotation.y = THREE4.MathUtils.damp(eye.gaze.rotation.y, lookTarget.x, 8, dt);
   eye.gaze.rotation.x = THREE4.MathUtils.damp(eye.gaze.rotation.x, -lookTarget.y, 8, dt);
@@ -2757,6 +2777,17 @@ if (params.get("cam") === "1") {
   if (camLabelEl) camLabelEl.textContent = "Camera on";
 }
 resize();
+if (params.has("yaw")) {
+  const deg = Number(params.get("yaw"));
+  if (Number.isFinite(deg)) {
+    const rad = deg * Math.PI / 180;
+    const dist = Math.max(camera.position.length(), 6.2);
+    camera.position.set(Math.sin(rad) * dist, dist * 0.055, Math.cos(rad) * dist);
+    controls.target.set(0, 0, 0);
+    controls.autoRotate = false;
+    controls.update();
+  }
+}
 window.addEventListener("resize", resize);
 window.addEventListener("orientationchange", () => setTimeout(resize, 80));
 frame();
