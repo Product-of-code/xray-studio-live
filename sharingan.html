@@ -564,7 +564,7 @@ button:focus-visible, input:focus-visible {
       <div class="layer" data-part="choroid"><i class="swatch" style="--swatch:#6e2a3a"></i><button type="button" class="part-name" data-select="choroid">Choroid</button><input type="checkbox" data-layer="choroid" checked /></div>
       <div class="layer" data-part="retina"><i class="swatch" style="--swatch:#5a3030"></i><button type="button" class="part-name" data-select="retina">Retina</button><input type="checkbox" data-layer="retina" /></div>
       <div class="layer" data-part="vessels"><i class="swatch" style="--swatch:#ff6a6a"></i><button type="button" class="part-name" data-select="vessels">Blood vessels</button><input type="checkbox" data-layer="vessels" /></div>
-      <div class="layer" data-part="nerve"><i class="swatch" style="--swatch:#f3e7d8"></i><button type="button" class="part-name" data-select="nerve">Optic nerve</button><input type="checkbox" data-layer="nerve" checked /></div>
+      <div class="layer" data-part="nerve"><i class="swatch" style="--swatch:#f3e7d8"></i><button type="button" class="part-name" data-select="nerve">Optic nerve</button><input type="checkbox" data-layer="nerve" /></div>
       <div class="layer" data-part="muscles"><i class="swatch" style="--swatch:#f0c9d4"></i><button type="button" class="part-name" data-select="muscles">Muscles</button><input type="checkbox" data-layer="muscles" /></div>
       <div class="layer" data-part="vitreous"><i class="swatch" style="--swatch:#d7ecff"></i><button type="button" class="part-name" data-select="vitreous">Vitreous</button><input type="checkbox" data-layer="vitreous" /></div>
       <div class="layer" data-part="lids"><i class="swatch" style="--swatch:#f6e7ee"></i><button type="button" class="part-name" data-select="lids">Lids</button><input type="checkbox" data-layer="lids" /></div>
@@ -1194,7 +1194,7 @@ function createEyeMaterials() {
       uSolid: { value: 0 },
       uHighlight: { value: 0 },
       uPupil: { value: 0.28 },
-      uIrisScale: { value: 0.78 },
+      uIrisScale: { value: 0.48 },
       uPattern: { value: 0.4 }
     },
     vertexShader: VERT,
@@ -1255,7 +1255,7 @@ function createEyeMaterials() {
 }
 
 // src/eye/buildEye.js
-var IRIS_R = 0.78;
+var IRIS_R = 0.48;
 function shellGeometry(radius, theta0, theta1, rows, cols, phi0 = 0, phi1 = Math.PI * 2) {
   const positions = [];
   const uvs = [];
@@ -1287,11 +1287,11 @@ function shellGeometry(radius, theta0, theta1, rows, cols, phi0 = 0, phi1 = Math
   return geo;
 }
 function corneaGeometry() {
-  const radius = 0.96;
-  const centerZ = 0.26;
-  const rows = 36;
-  const cols = 72;
-  const thetaMax = 1.02;
+  const radius = 0.62;
+  const centerZ = 0.48;
+  const rows = 32;
+  const cols = 64;
+  const thetaMax = 0.9;
   const positions = [];
   const uvs = [];
   const indices = [];
@@ -1331,10 +1331,11 @@ function irisGeometry() {
   for (let i = 0; i <= rows; i += 1) {
     const t = i / rows;
     const rad = inner + (IRIS_R - inner) * t;
-    const dip = (1 - t) ** 1.15 * 0.2;
+    const cap = 0.86;
     for (let j = 0; j <= cols; j += 1) {
       const phi = j / cols * Math.PI * 2;
-      positions.push(Math.cos(phi) * rad, Math.sin(phi) * rad, 0.64 - dip);
+      const z = Math.sqrt(Math.max(0.04, cap * cap - rad * rad));
+      positions.push(Math.cos(phi) * rad, Math.sin(phi) * rad, z);
       uvs.push(j / cols, t);
     }
   }
@@ -1616,8 +1617,8 @@ function buildEye() {
     depthWrite: false,
     toneMapped: false
   });
-  const halo = new THREE3.Mesh(new THREE3.CircleGeometry(IRIS_R * 1.08, 80), haloMat);
-  halo.position.z = 0.36;
+  const halo = new THREE3.Mesh(new THREE3.CircleGeometry(IRIS_R * 1.2, 64), haloMat);
+  halo.position.z = 0.62;
   halo.renderOrder = 3;
   halo.userData.bloom = true;
   halo.userData.baseBloom = true;
@@ -1627,7 +1628,7 @@ function buildEye() {
   pupil.userData.kind = "pupil";
   pupil.userData.bloom = false;
   pupil.userData.baseBloom = false;
-  pupil.position.z = 0.5;
+  pupil.position.z = 0.875;
   pupil.renderOrder = 8;
   layers.pupil.add(pupil);
   const lensMat = new THREE3.ShaderMaterial({
@@ -1672,19 +1673,6 @@ function buildEye() {
   lens.userData.bloom = false;
   lens.userData.baseBloom = false;
   layers.lens.add(lens);
-  const discTheta = 2.92;
-  const discPhi = 0.18;
-  const root = sph(0.92, discTheta, discPhi);
-  const out = root.clone().normalize();
-  const nervePts = [];
-  for (let i = 0; i <= 8; i += 1) {
-    const t = i / 8;
-    nervePts.push(root.clone().addScaledVector(out, t * 1.45).add(new THREE3.Vector3(t * 0.18, t * 0.08, -t * 0.15)));
-  }
-  const nerve = tag(new THREE3.Mesh(tube(nervePts, 0.055, 10), kit.glass({ color: "#d46a72", alpha: 0.38, fresnel: 2.0 })), "nerve", order.nerve);
-  nerve.userData.bloom = false;
-  nerve.userData.baseBloom = false;
-  layers.nerve.add(nerve);
   const muscleMat = kit.glass({ color: "#e7c3cf", alpha: 0.22, fresnel: 2.3 });
   [[0, 2.45, 0.9], [Math.PI / 2, 2.45, 0.9], [Math.PI, 2.45, 0.9], [-Math.PI / 2, 2.45, 0.9]].forEach(([phi, a, b]) => {
     layers.muscles.add(tag(new THREE3.Mesh(muscleBand(phi, a, b, 0.055), muscleMat), "muscles", order.muscles));
@@ -1737,7 +1725,7 @@ function buildEye() {
     { name: "Sclera", layer: "sclera", anchor: new THREE3.Vector3(0.72, 0.35, 0.35), out: new THREE3.Vector3(0.7, 0.55, 0.2), distance: 0.48 },
     { name: "Retina", layer: "retina", anchor: new THREE3.Vector3(-0.15, 0.15, -0.78), out: new THREE3.Vector3(-0.8, 0.4, -0.3), distance: 0.55 },
     { name: "Blood vessels", layer: "vessels", anchor: new THREE3.Vector3(0.2, -0.05, -0.72), out: new THREE3.Vector3(0.75, -0.4, -0.2), distance: 0.58 },
-    { name: "Optic nerve", layer: "nerve", anchor: nervePts[5].clone(), out: new THREE3.Vector3(0.9, 0.15, -0.2), distance: 0.42 },
+    { name: "Optic nerve", layer: "nerve", anchor: new THREE3.Vector3(0.05, 0.02, -0.82), out: new THREE3.Vector3(0.2, 0.15, -1), distance: 0.2 },
     { name: "Muscle", layer: "muscles", anchor: sph(1.06, 1.5, Math.PI / 2), out: new THREE3.Vector3(0.2, 1, 0.1), distance: 0.42 },
     { name: "Vitreous", layer: "vitreous", anchor: new THREE3.Vector3(-0.12, -0.18, 0.05), out: new THREE3.Vector3(-0.9, -0.3, 0.2), distance: 0.72 }
   ];
