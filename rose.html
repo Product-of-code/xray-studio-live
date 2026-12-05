@@ -55,7 +55,7 @@ canvas#view:active { cursor: grabbing; }
   inset: 0;
   width: 100%;
   height: 100%;
-  overflow: visible;
+  overflow: hidden;
   pointer-events: none;
   z-index: 3;
 }
@@ -466,6 +466,7 @@ button:focus-visible, input:focus-visible {
     left: calc(14px + env(safe-area-inset-left, 0px));
     right: calc(14px + env(safe-area-inset-right, 0px));
   }
+  .callout { font-size: 10px; letter-spacing: 0.02em; }
   .cam-btn, .panel-toggle { height: 44px; font-size: 12px; }
   .cam-btn { padding: 0 16px 0 14px; }
   .panel-toggle { padding: 0 14px; }
@@ -1851,9 +1852,26 @@ function createLabelLayer(sway, specs, camera2) {
       node.ay = (-ndcA.y * 0.5 + 0.5) * h;
       node.homeX = (ndcH.x * 0.5 + 0.5) * w;
       node.homeY = (-ndcH.y * 0.5 + 0.5) * h;
+      const compact = w < 760;
+      if (compact && (ndcA.z > 1 || Math.abs(ndcA.x) > 1.08 || Math.abs(ndcA.y) > 1.08)) node.show = false;
+      if (compact) {
+        const maxLen = Math.min(64, w * 0.16);
+        const ldx = node.homeX - node.ax;
+        const ldy = node.homeY - node.ay;
+        const llen = Math.hypot(ldx, ldy) || 1;
+        if (llen > maxLen) {
+          node.homeX = node.ax + ldx / llen * maxLen;
+          node.homeY = node.ay + ldy / llen * maxLen;
+        }
+      }
       node.x = node.homeX;
       node.y = node.homeY;
     }
+    const compact = w < 760;
+    const sepX = compact ? 56 : 92;
+    const sepY = compact ? 16 : 22;
+    const driftMax = compact ? 36 : 70;
+    const inset = compact ? 22 : 16;
     const active = nodes.filter((n) => n.show);
     for (let pass = 0; pass < 10; pass += 1) {
       for (let i = 0; i < active.length; i += 1) {
@@ -1862,18 +1880,18 @@ function createLabelLayer(sway, specs, camera2) {
           const b = active[j];
           const dx0 = b.x - a.x;
           const dy0 = b.y - a.y;
-          const nx = dx0 / 92;
-          const ny = dy0 / 22;
+          const nx = dx0 / sepX;
+          const ny = dy0 / sepY;
           const d = Math.hypot(nx, ny) || 1e-4;
           if (d < 1) {
             const push = (1 - d) * 0.55;
             const dist = Math.hypot(dx0, dy0) || 1;
             const dx = dx0 / dist;
             const dy = dy0 / dist;
-            a.x -= dx * push * 92;
-            a.y -= dy * push * 22;
-            b.x += dx * push * 92;
-            b.y += dy * push * 22;
+            a.x -= dx * push * sepX;
+            a.y -= dy * push * sepY;
+            b.x += dx * push * sepX;
+            b.y += dy * push * sepY;
           }
         }
       }
@@ -1883,12 +1901,12 @@ function createLabelLayer(sway, specs, camera2) {
         const driftX = node.x - node.homeX;
         const driftY = node.y - node.homeY;
         const drift = Math.hypot(driftX, driftY);
-        if (drift > 70) {
-          node.x = node.homeX + driftX / drift * 70;
-          node.y = node.homeY + driftY / drift * 70;
+        if (drift > driftMax) {
+          node.x = node.homeX + driftX / drift * driftMax;
+          node.y = node.homeY + driftY / drift * driftMax;
         }
-        node.x = Math.min(w - 16, Math.max(16, node.x));
-        node.y = Math.min(h - 16, Math.max(16, node.y));
+        node.x = Math.min(w - inset, Math.max(inset, node.x));
+        node.y = Math.min(h - inset, Math.max(inset, node.y));
         if (!hideUi && panel && panel.width > 0) {
           const boxL = node.x - 120;
           const boxR = node.x + 120;
@@ -1905,26 +1923,34 @@ function createLabelLayer(sway, specs, camera2) {
         continue;
       }
       const opacity = Math.max(0, Math.min(1, node.fade));
-      const side = node.x >= node.ax ? 1 : -1;
+      const textW = Math.min(node.el.offsetWidth || 64, compact ? 96 : 150);
+      let side = node.x >= node.ax ? 1 : -1;
+      if (side < 0 && node.x - textW - 10 < inset) side = 1;
+      if (side > 0 && node.x + textW + 10 > w - inset) side = -1;
+      if (side < 0) node.x = Math.max(inset + textW + 10, node.x);
+      else node.x = Math.min(w - inset - 4, node.x);
+      node.y = Math.min(h - inset, Math.max(inset, node.y));
       node.el.style.opacity = opacity.toFixed(3);
       node.el.style.left = `${node.x}px`;
       node.el.style.top = `${node.y}px`;
       node.el.style.transform = side > 0 ? "translate(10px, -50%)" : "translate(calc(-100% - 10px), -50%)";
-      const dx = node.x - node.ax;
-      const dy = node.y - node.ay;
+      const ax = Math.min(w - 1, Math.max(1, node.ax));
+      const ay = Math.min(h - 1, Math.max(1, node.ay));
+      const dx = node.x - ax;
+      const dy = node.y - ay;
       const len = Math.hypot(dx, dy) || 1;
       const gap = 12;
       const x2 = node.x - dx / len * gap * (side > 0 ? 0.2 : 1);
       const y2 = node.y - dy / len * gap;
-      node.line.setAttribute("x1", node.ax.toFixed(1));
-      node.line.setAttribute("y1", node.ay.toFixed(1));
+      node.line.setAttribute("x1", ax.toFixed(1));
+      node.line.setAttribute("y1", ay.toFixed(1));
       node.line.setAttribute("x2", x2.toFixed(1));
       node.line.setAttribute("y2", y2.toFixed(1));
       node.line.setAttribute("stroke", "rgba(255,255,255,0.82)");
       node.line.setAttribute("stroke-width", "1");
       node.line.setAttribute("stroke-opacity", opacity.toFixed(3));
-      node.dot.setAttribute("cx", node.ax.toFixed(1));
-      node.dot.setAttribute("cy", node.ay.toFixed(1));
+      node.dot.setAttribute("cx", ax.toFixed(1));
+      node.dot.setAttribute("cy", ay.toFixed(1));
       node.dot.setAttribute("fill", "white");
       node.dot.setAttribute("fill-opacity", opacity.toFixed(3));
     }
@@ -2505,6 +2531,52 @@ function fitBackdrop() {
   renderer.getDrawingBufferSize(drawingSize);
   backdrop.material.uniforms.uResolution.value.copy(drawingSize);
 }
+var ROSE_HALF_W = 0.85;
+var ROSE_HALF_H = 1.5;
+var roseStudioOffset = new THREE4.Vector3();
+var roseFramedNarrow = false;
+function viewTans() {
+  const tanV = Math.tan(THREE4.MathUtils.degToRad(camera.fov * 0.5));
+  const tanH = tanV * Math.max(camera.aspect || 1, 0.05);
+  return { tanV, tanH };
+}
+function fitDistanceFor(halfW, halfH) {
+  const { tanV, tanH } = viewTans();
+  const slack = 0.7;
+  return Math.max(halfH / (tanV * slack), halfW / (tanH * slack));
+}
+function subjectGap(scale, baseGap) {
+  if (camera.aspect >= 1) return baseGap;
+  const needed = fitDistanceFor(ROSE_HALF_W * scale, ROSE_HALF_H * scale);
+  return Math.max(baseGap, needed);
+}
+function layoutRoseStudio() {
+  if (state.webcam) return;
+  const narrow = camera.aspect < 1;
+  const needed = fitDistanceFor(ROSE_HALF_W, ROSE_HALF_H);
+  if (narrow) {
+    if (!roseFramedNarrow) {
+      roseStudioOffset.copy(camera.position).sub(controls.target);
+      if (roseStudioOffset.lengthSq() < 1e-4) roseStudioOffset.copy(HOME.pos).sub(HOME.target);
+      roseFramedNarrow = true;
+    }
+    const offset = camera.position.clone().sub(controls.target);
+    if (offset.length() < needed - 0.01) {
+      const dir = offset.lengthSq() > 1e-6 ? offset.normalize() : roseStudioOffset.clone().normalize();
+      camera.position.copy(controls.target).addScaledVector(dir, needed);
+    }
+    controls.minDistance = needed;
+    controls.maxDistance = Math.max(12, needed + 3);
+    controls.update();
+  } else if (roseFramedNarrow) {
+    camera.position.copy(controls.target).add(roseStudioOffset);
+    controls.minDistance = 1.6;
+    controls.maxDistance = 12;
+    controls.update();
+    roseFramedNarrow = false;
+  }
+  document.documentElement.dataset.camDist = camera.position.distanceTo(controls.target).toFixed(3);
+}
 function resize() {
   const w = window.innerWidth;
   const h = window.innerHeight;
@@ -2514,6 +2586,7 @@ function resize() {
   bloomComposer?.setSize(w, h);
   finalComposer?.setSize(w, h);
   fitBackdrop();
+  layoutRoseStudio();
 }
 function applyLook() {
   const { shared } = rose.materials;
@@ -2572,7 +2645,14 @@ function updateHand(dt, time) {
     state.lostFor = 0;
     handActive = true;
     const pts = sample.points;
-    const distanceFor = (p) => 3.15 + THREE4.MathUtils.clamp(p.z, -0.18, 0.18) * 1.5;
+    const px = Math.hypot((pts[0].x - pts[9].x) * sample.width, (pts[0].y - pts[9].y) * sample.height);
+    const fraction = px / Math.max(sample.height, 1);
+    targetScale = THREE4.MathUtils.clamp(fraction / 0.26, 0.42, 1.8) * state.size * 0.4;
+    const distanceFor = (p) => {
+      const z = p.z || 0;
+      if (camera.aspect >= 1) return 3.15 + THREE4.MathUtils.clamp(z, -0.18, 0.18) * 1.5;
+      return subjectGap(targetScale, 3.15) + THREE4.MathUtils.clamp(z * 0.4, -0.2, 0.2);
+    };
     const worldAt = (index) => screenToWorld(landmarkToScreen(pts[index]), distanceFor(pts[index]));
     const wrist = worldAt(0);
     const indexM = worldAt(5);
@@ -2595,9 +2675,7 @@ function updateHand(dt, time) {
       zAxis.negate();
     }
     targetQuat.setFromRotationMatrix(new THREE4.Matrix4().makeBasis(xAxis, yAxis, zAxis));
-    const px = Math.hypot((pts[0].x - pts[9].x) * sample.width, (pts[0].y - pts[9].y) * sample.height);
-    const fraction = px / Math.max(sample.height, 1);
-    targetScale = THREE4.MathUtils.clamp(fraction / 0.26, 0.42, 1.8) * state.size * 0.4;
+    document.documentElement.dataset.camDist = palm.distanceTo(camera.position).toFixed(3);
     targetPos.copy(palm);
     targetPos.addScaledVector(yAxis, 0.08 * targetScale);
     targetPos.addScaledVector(camForward, -0.16);
@@ -2630,10 +2708,12 @@ function updateHand(dt, time) {
     lensEl.classList.remove("is-on");
     rose.materials.shared.uLensMode.value = 0;
     camera.getWorldDirection(camForward);
-    targetPos.copy(camera.position).addScaledVector(camForward, 3.05);
+    targetScale = state.size * 0.42;
+    const gap = subjectGap(targetScale, 3.05);
+    targetPos.copy(camera.position).addScaledVector(camForward, gap);
     targetPos.y += state.height * 0.25;
     targetQuat.identity();
-    targetScale = state.size * 0.42;
+    document.documentElement.dataset.camDist = gap.toFixed(3);
     if (hand.tracking) setStatus(state.lostFor > 0.2 ? "Show your palm" : "Tracking");
   }
   const kp = 1 - Math.exp(-10 * dt);
@@ -2816,10 +2896,15 @@ function bindUi() {
       backdrop.material.uniforms.uUseVideo.value = 0;
       controls.enabled = true;
       controls.autoRotate = state.autoRotate;
+      if (savedPos.lengthSq() < 1e-4) {
+        savedPos.copy(HOME.pos);
+        savedTarget.copy(HOME.target);
+      }
       camera.position.copy(savedPos);
       controls.target.copy(savedTarget);
       controls.update();
       applyStudioRoot();
+      resize();
       refreshSolidity();
       setStatus("Camera off");
       syncCam();
@@ -2836,6 +2921,7 @@ function bindUi() {
       state.webcam = true;
       controls.enabled = false;
       controls.autoRotate = false;
+      controls.minDistance = 1.6;
       camera.position.set(0, 0.2, 4.35);
       controls.target.set(0, -0.05, 0);
       camera.lookAt(controls.target);
@@ -2922,8 +3008,24 @@ if (params.has("spin") && !params.has("still")) {
     if (spinToggle) spinToggle.checked = true;
   }
 }
+if (params.get("cam") === "1") {
+  state.webcam = true;
+  controls.enabled = false;
+  controls.autoRotate = false;
+  const camBtnEl = document.getElementById("cam-btn");
+  const camLabelEl = document.getElementById("cam-label");
+  if (camBtnEl) camBtnEl.setAttribute("aria-pressed", "true");
+  if (camLabelEl) camLabelEl.textContent = "Camera on";
+}
 if (params.get("ui") === "0") document.body.classList.add("hide-ui");
 applyShot();
+if (params.get("cam") === "1") {
+  controls.minDistance = 1.6;
+  camera.position.set(0, 0.2, 4.35);
+  controls.target.set(0, -0.05, 0);
+  camera.lookAt(controls.target);
+  controls.update();
+}
 applyLook();
 applyStudioRoot();
 bindPanel();
@@ -2977,6 +3079,7 @@ function applySolidQuery() {
   syncSolidUi();
 }
 window.addEventListener("resize", resize);
+window.addEventListener("orientationchange", () => setTimeout(resize, 80));
 if (params.has("debug")) {
   const box = new THREE4.Box3().setFromObject(rose.sway);
   console.log("rose bounds", box.min.toArray().map((n) => n.toFixed(3)), box.max.toArray().map((n) => n.toFixed(3)));

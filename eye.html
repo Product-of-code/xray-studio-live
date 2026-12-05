@@ -55,7 +55,7 @@ canvas#view:active { cursor: grabbing; }
   inset: 0;
   width: 100%;
   height: 100%;
-  overflow: visible;
+  overflow: hidden;
   pointer-events: none;
   z-index: 3;
 }
@@ -467,6 +467,7 @@ button:focus-visible, input:focus-visible {
   .cam-btn { height: 44px; padding: 0 16px 0 14px; font-size: 12px; }
   .panel-toggle { width: 44px; height: 44px; }
   .tab { min-height: 40px; }
+  .callout { font-size: 10px; letter-spacing: 0.02em; }
   .toast { font-size: 14px; bottom: calc(24px + env(safe-area-inset-bottom, 0px)); }
   .hint { display: none; }
 }
@@ -723,9 +724,26 @@ function createLabelLayer(sway, specs, camera2) {
       node.ay = (-ndcA.y * 0.5 + 0.5) * h;
       node.homeX = (ndcH.x * 0.5 + 0.5) * w;
       node.homeY = (-ndcH.y * 0.5 + 0.5) * h;
+      const compact = w < 760;
+      if (compact && (ndcA.z > 1 || Math.abs(ndcA.x) > 1.08 || Math.abs(ndcA.y) > 1.08)) node.show = false;
+      if (compact) {
+        const maxLen = Math.min(64, w * 0.16);
+        const ldx = node.homeX - node.ax;
+        const ldy = node.homeY - node.ay;
+        const llen = Math.hypot(ldx, ldy) || 1;
+        if (llen > maxLen) {
+          node.homeX = node.ax + ldx / llen * maxLen;
+          node.homeY = node.ay + ldy / llen * maxLen;
+        }
+      }
       node.x = node.homeX;
       node.y = node.homeY;
     }
+    const compact = w < 760;
+    const sepX = compact ? 56 : 92;
+    const sepY = compact ? 16 : 22;
+    const driftMax = compact ? 36 : 70;
+    const inset = compact ? 22 : 16;
     const active = nodes.filter((n) => n.show);
     for (let pass = 0; pass < 10; pass += 1) {
       for (let i = 0; i < active.length; i += 1) {
@@ -734,18 +752,18 @@ function createLabelLayer(sway, specs, camera2) {
           const b = active[j];
           const dx0 = b.x - a.x;
           const dy0 = b.y - a.y;
-          const nx = dx0 / 92;
-          const ny = dy0 / 22;
+          const nx = dx0 / sepX;
+          const ny = dy0 / sepY;
           const d = Math.hypot(nx, ny) || 1e-4;
           if (d < 1) {
             const push = (1 - d) * 0.55;
             const dist = Math.hypot(dx0, dy0) || 1;
             const dx = dx0 / dist;
             const dy = dy0 / dist;
-            a.x -= dx * push * 92;
-            a.y -= dy * push * 22;
-            b.x += dx * push * 92;
-            b.y += dy * push * 22;
+            a.x -= dx * push * sepX;
+            a.y -= dy * push * sepY;
+            b.x += dx * push * sepX;
+            b.y += dy * push * sepY;
           }
         }
       }
@@ -755,16 +773,16 @@ function createLabelLayer(sway, specs, camera2) {
         const driftX = node.x - node.homeX;
         const driftY = node.y - node.homeY;
         const drift = Math.hypot(driftX, driftY);
-        if (drift > 70) {
-          node.x = node.homeX + driftX / drift * 70;
-          node.y = node.homeY + driftY / drift * 70;
+        if (drift > driftMax) {
+          node.x = node.homeX + driftX / drift * driftMax;
+          node.y = node.homeY + driftY / drift * driftMax;
         }
-        node.x = Math.min(w - 16, Math.max(16, node.x));
-        node.y = Math.min(h - 16, Math.max(16, node.y));
-        const boxL = node.x - 120;
-        const boxR = node.x + 120;
-        const boxT = node.y - 14;
-        const boxB = node.y + 14;
+        node.x = Math.min(w - inset, Math.max(inset, node.x));
+        node.y = Math.min(h - inset, Math.max(inset, node.y));
+        const boxL = node.x - (compact ? 64 : 120);
+        const boxR = node.x + (compact ? 64 : 120);
+        const boxT = node.y - (compact ? 12 : 14);
+        const boxB = node.y + (compact ? 12 : 14);
         for (const rect of obstacles) {
           const overlaps = boxR > rect.left && boxL < rect.right && boxB > rect.top && boxT < rect.bottom;
           if (!overlaps) continue;
@@ -779,19 +797,27 @@ function createLabelLayer(sway, specs, camera2) {
         continue;
       }
       const opacity = Math.max(0, Math.min(1, node.fade));
-      const side = node.x >= node.ax ? 1 : -1;
+      const textW = Math.min(node.el.offsetWidth || 64, compact ? 96 : 150);
+      let side = node.x >= node.ax ? 1 : -1;
+      if (side < 0 && node.x - textW - 10 < inset) side = 1;
+      if (side > 0 && node.x + textW + 10 > w - inset) side = -1;
+      if (side < 0) node.x = Math.max(inset + textW + 10, node.x);
+      else node.x = Math.min(w - inset - 4, node.x);
+      node.y = Math.min(h - inset, Math.max(inset, node.y));
       node.el.style.opacity = opacity.toFixed(3);
       node.el.style.left = `${node.x}px`;
       node.el.style.top = `${node.y}px`;
       node.el.style.transform = side > 0 ? "translate(10px, -50%)" : "translate(calc(-100% - 10px), -50%)";
-      const dx = node.x - node.ax;
-      const dy = node.y - node.ay;
+      const ax = Math.min(w - 1, Math.max(1, node.ax));
+      const ay = Math.min(h - 1, Math.max(1, node.ay));
+      const dx = node.x - ax;
+      const dy = node.y - ay;
       const len = Math.hypot(dx, dy) || 1;
       const gap = 12;
       const x2 = node.x - dx / len * gap * (side > 0 ? 0.2 : 1);
       const y2 = node.y - dy / len * gap;
-      node.line.setAttribute("x1", node.ax.toFixed(1));
-      node.line.setAttribute("y1", node.ay.toFixed(1));
+      node.line.setAttribute("x1", ax.toFixed(1));
+      node.line.setAttribute("y1", ay.toFixed(1));
       node.line.setAttribute("x2", x2.toFixed(1));
       node.line.setAttribute("y2", y2.toFixed(1));
       node.line.setAttribute("stroke", "rgba(255,255,255,0.82)");
@@ -1829,10 +1855,12 @@ function createFaceController() {
         y: (left.y + right.y + nose.y) / 3,
         z: nose.z
       };
+      const span = Math.hypot(right.x - left.x, right.y - left.y);
       return {
         point: { x: source.x, y: source.y, z: source.z || 0 },
         width: video.videoWidth,
-        height: video.videoHeight
+        height: video.videoHeight,
+        span
       };
     } catch {
       return null;
@@ -2161,6 +2189,73 @@ function fitBackdrop() {
   renderer.getDrawingBufferSize(drawingSize);
   backdrop.material.uniforms.uResolution.value.copy(drawingSize);
 }
+var EYE_FIT_RADIUS = 1.12;
+var FRAME_MARGIN = 0.15;
+var camParallax = new THREE4.Vector2();
+var faceDolly = 0;
+var studioOffset = new THREE4.Vector3();
+var framedNarrow = false;
+var previewFace = null;
+function readPreviewFace() {
+  const aim = (params.get("aim") || "").split(",");
+  const x = Number(aim[0]);
+  const y = Number(aim[1]);
+  const z = Number(params.get("facez"));
+  const span = Number(params.get("facesize"));
+  const hasAim = Number.isFinite(x) || Number.isFinite(y);
+  const hasDepth = params.has("facez") || params.has("facesize");
+  if (params.get("cam") !== "1" || (!hasAim && !hasDepth)) return null;
+  return {
+    x: THREE4.MathUtils.clamp(Number.isFinite(x) ? x : 0, -1, 1),
+    y: THREE4.MathUtils.clamp(Number.isFinite(y) ? y : 0, -1, 1),
+    z: Number.isFinite(z) ? z : 0,
+    span: Number.isFinite(span) ? span : 0
+  };
+}
+function fitDistance(radius, margin) {
+  const tanV = Math.tan(THREE4.MathUtils.degToRad(camera.fov * 0.5));
+  const tanH = tanV * Math.max(camera.aspect || 1, 0.05);
+  const slack = Math.max(0.4, 1 - margin * 2);
+  return Math.max(radius / (tanV * slack), radius / (tanH * slack));
+}
+function placeWebcamCamera() {
+  const base = fitDistance(EYE_FIT_RADIUS, FRAME_MARGIN);
+  const dolly = THREE4.MathUtils.clamp(faceDolly, -0.2, 0.2);
+  const dist = Math.max(base + dolly, EYE_FIT_RADIUS + 0.35);
+  camera.position.set(
+    THREE4.MathUtils.clamp(camParallax.x, -0.22, 0.22),
+    0.05 + THREE4.MathUtils.clamp(camParallax.y, -0.16, 0.16),
+    dist
+  );
+  controls.target.set(0, 0, 0);
+  camera.lookAt(controls.target);
+  camera.updateProjectionMatrix();
+  document.documentElement.dataset.camZ = camera.position.z.toFixed(3);
+}
+function layoutStudio() {
+  const narrow = camera.aspect < 1;
+  const needed = fitDistance(EYE_FIT_RADIUS, FRAME_MARGIN);
+  if (narrow) {
+    if (!framedNarrow) {
+      studioOffset.copy(camera.position).sub(controls.target);
+      if (studioOffset.lengthSq() < 1e-4) studioOffset.set(0.02, 0.05, 7.05);
+      framedNarrow = true;
+    }
+    const offset = camera.position.clone().sub(controls.target);
+    const dir = offset.lengthSq() > 1e-6 ? offset.normalize() : new THREE4.Vector3(0, 0.01, 1).normalize();
+    camera.position.copy(controls.target).addScaledVector(dir, needed);
+    controls.minDistance = needed;
+    controls.maxDistance = Math.max(8, needed + 2);
+    controls.update();
+  } else if (framedNarrow) {
+    camera.position.copy(controls.target).add(studioOffset);
+    controls.minDistance = 1.05;
+    controls.maxDistance = 8;
+    controls.update();
+    framedNarrow = false;
+  }
+  document.documentElement.dataset.camZ = camera.position.distanceTo(controls.target).toFixed(3);
+}
 function resize() {
   camera.aspect = window.innerWidth / Math.max(window.innerHeight, 1);
   camera.updateProjectionMatrix();
@@ -2168,6 +2263,8 @@ function resize() {
   bloomComposer?.setSize(window.innerWidth, window.innerHeight);
   finalComposer?.setSize(window.innerWidth, window.innerHeight);
   fitBackdrop();
+  if (state.webcam) placeWebcamCamera();
+  else layoutStudio();
 }
 function applyLook() {
   eye.materials.shared.uGlow.value = 0.75 + state.glow * 0.4;
@@ -2274,12 +2371,14 @@ function bindUi() {
       state.webcam = false;
       backdrop.material.uniforms.uUseVideo.value = 0;
       controls.enabled = true;
+      if (savedPos.lengthSq() < 1e-4) savedPos.set(0.02, 0.05, 7.05);
       camera.position.copy(savedPos);
       controls.target.copy(savedTarget);
       controls.update();
       camBtn.setAttribute("aria-pressed", "false");
       camLabel.textContent = "Camera";
       setStatus("Camera off");
+      resize();
       return;
     }
     camBtn.disabled = true;
@@ -2291,9 +2390,9 @@ function bindUi() {
       state.webcam = true;
       controls.enabled = false;
       controls.autoRotate = false;
-      camera.position.set(0, 0.05, 3.2);
-      controls.target.set(0, 0, 0);
-      camera.lookAt(controls.target);
+      faceDolly = 0;
+      camParallax.set(0, 0);
+      placeWebcamCamera();
       backdrop.material.uniforms.uUseVideo.value = 1;
       fitBackdrop();
       camBtn.setAttribute("aria-pressed", "true");
@@ -2372,16 +2471,38 @@ function facePointToNdc(point) {
 function updateEye(time, dt) {
   let aimX = 0;
   let aimY = 0;
+  let depth = 0;
+  let span = 0;
+  let tracked = false;
   if (state.webcam && face.tracking) {
     const sample = face.sample();
     if (sample?.point) {
       const ndc = facePointToNdc(sample.point);
       aimX = ndc.x;
       aimY = ndc.y;
+      depth = sample.point.z || 0;
+      span = sample.span || 0;
+      tracked = true;
     }
+  } else if (state.webcam && previewFace) {
+    aimX = previewFace.x;
+    aimY = previewFace.y;
+    depth = previewFace.z;
+    span = previewFace.span;
+    tracked = true;
   } else if (state.gaze && cursor.active) {
     aimX = cursor.x;
     aimY = cursor.y;
+  }
+  if (state.webcam) {
+    if (tracked) {
+      camParallax.set(aimX * 0.1, aimY * 0.07);
+      faceDolly = (span - 0.34) * 0.5 - depth * 0.45;
+    } else {
+      camParallax.set(0, 0);
+      faceDolly = 0;
+    }
+    placeWebcamCamera();
   }
   if (time > saccade.next && !reduceMotion) {
     saccade.x = (Math.random() - 0.5) * 0.05;
@@ -2494,8 +2615,19 @@ if (selectList) {
   refreshSolidity();
   syncSolidUi();
 }
+previewFace = readPreviewFace();
+if (params.get("cam") === "1") {
+  state.webcam = true;
+  controls.enabled = false;
+  controls.autoRotate = false;
+  const camBtnEl = document.getElementById("cam-btn");
+  const camLabelEl = document.getElementById("cam-label");
+  if (camBtnEl) camBtnEl.setAttribute("aria-pressed", "true");
+  if (camLabelEl) camLabelEl.textContent = "Camera on";
+}
 resize();
 window.addEventListener("resize", resize);
+window.addEventListener("orientationchange", () => setTimeout(resize, 80));
 frame();
 
 </script>
