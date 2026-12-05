@@ -1,0 +1,2503 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="dark" />
+  <meta name="theme-color" content="#05070b" />
+  <title>Iris — X-Ray Eye</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='7' fill='none' stroke='%23d7f4ff' stroke-width='1.3'/%3E%3Ccircle cx='16' cy='16' r='2.2' fill='%237ee7ff'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500&display=swap" rel="stylesheet" />
+  <style>
+:root {
+  color-scheme: dark;
+  --ice: #d7f4ff;
+  --line: rgba(188, 220, 245, 0.22);
+  --text: rgba(238, 247, 255, 0.94);
+  --muted: rgba(214, 230, 242, 0.62);
+  --panel: rgba(10, 14, 20, 0.46);
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #05070b;
+  color: var(--text);
+  font-family: "Outfit", "Avenir Next", "Segoe UI", sans-serif;
+  user-select: none;
+}
+
+canvas#view {
+  position: fixed;
+  inset: 0;
+  display: block;
+  z-index: 1;
+  cursor: grab;
+}
+
+canvas#view:active { cursor: grabbing; }
+
+.vignette {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background: radial-gradient(ellipse at 50% 45%, transparent 46%, rgba(0, 0, 0, 0.42) 100%);
+}
+
+#leaders, #labels {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+  z-index: 3;
+}
+
+.callout {
+  position: absolute;
+  left: 0;
+  top: 0;
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0.04em;
+  color: white;
+  white-space: nowrap;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85), 0 0 12px rgba(0, 0, 0, 0.45);
+}
+
+.topbar {
+  position: fixed;
+  top: calc(22px + env(safe-area-inset-top, 0px));
+  left: calc(24px + env(safe-area-inset-left, 0px));
+  right: calc(24px + env(safe-area-inset-right, 0px));
+  z-index: 5;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  pointer-events: none;
+}
+
+.topbar > * { pointer-events: auto; }
+
+.brand { display: flex; flex-direction: column; gap: 3px; }
+
+.brand-mark {
+  font-size: 18px;
+  font-weight: 500;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+
+.brand-sub {
+  font-size: 10px;
+  letter-spacing: 0.26em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.cam-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 14px 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: rgba(8, 12, 18, 0.55);
+  color: var(--text);
+  backdrop-filter: blur(14px);
+  font: 500 11px/1 "Outfit", sans-serif;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  cursor: pointer;
+  flex-shrink: 0;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.cam-btn:hover { border-color: rgba(210, 236, 255, 0.45); }
+
+.cam-btn[aria-pressed="true"] {
+  background: rgba(150, 214, 255, 0.16);
+  border-color: rgba(186, 236, 255, 0.75);
+  box-shadow: 0 0 22px rgba(120, 200, 255, 0.22);
+}
+
+.cam-btn:disabled { opacity: 0.6; cursor: progress; }
+
+.cam-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.75);
+}
+
+.cam-btn[aria-pressed="true"] .cam-dot {
+  background: #baf6ff;
+  box-shadow: 0 0 8px #baf6ff;
+}
+
+.top-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.panel-toggle {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: rgba(8, 12, 18, 0.42);
+  color: var(--text);
+  backdrop-filter: blur(14px);
+  cursor: pointer;
+  flex-shrink: 0;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.panel-toggle:hover { border-color: rgba(210, 236, 255, 0.45); }
+
+.panel-toggle[aria-expanded="true"] {
+  background: rgba(150, 214, 255, 0.16);
+  border-color: rgba(186, 236, 255, 0.75);
+}
+
+.panel {
+  position: fixed;
+  top: calc(68px + env(safe-area-inset-top, 0px));
+  right: calc(16px + env(safe-area-inset-right, 0px));
+  z-index: 5;
+  width: min(228px, calc(100vw - 28px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)));
+  max-height: calc(100vh - 84px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  max-height: calc(100dvh - 84px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  overflow: auto;
+  padding: 8px 10px 10px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(18, 24, 34, 0.5), var(--panel));
+  border: 1px solid var(--line);
+  box-shadow: 0 16px 50px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  backdrop-filter: blur(16px) saturate(1.2);
+  font-size: 12px;
+}
+
+.panel::-webkit-scrollbar { width: 8px; }
+.panel::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.16); border-radius: 99px; }
+
+.tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.15fr;
+  gap: 4px;
+  padding: 3px;
+  margin-bottom: 8px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.tab {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: 500 11px/1.2 "Outfit", sans-serif;
+  letter-spacing: 0.02em;
+  padding: 6px 2px;
+  white-space: normal;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.tab.is-on {
+  color: #061018;
+  background: rgba(226, 244, 255, 0.92);
+}
+
+.tab-page { display: none; padding: 6px 4px 2px; }
+.tab-page.is-on { display: block; }
+
+.layer, .check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 2px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.045);
+  font-size: 12px;
+}
+
+.check { border-bottom: 0; margin-top: 6px; }
+
+.layer span:nth-child(2), .check span, .part-name { flex: 1; }
+
+.part-name {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  padding: 0;
+  cursor: pointer;
+}
+
+.layer.is-selected {
+  background: rgba(186, 230, 255, 0.16);
+  box-shadow: inset 3px 0 0 #d7f6ff;
+}
+
+.layer.is-selected .part-name { color: white; }
+
+.layer.is-hot .part-name { color: white; }
+
+.swatch {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  box-shadow: 0 0 8px var(--swatch, #9adfff);
+  background: var(--swatch, #9adfff);
+  flex: none;
+}
+
+input[type="checkbox"] {
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  border-radius: 5px;
+  border: 1px solid rgba(190, 220, 245, 0.45);
+  background: rgba(255, 255, 255, 0.03);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex: none;
+}
+
+input[type="checkbox"]:checked {
+  background: rgba(166, 226, 255, 0.92);
+  border-color: transparent;
+}
+
+input[type="checkbox"]:checked::after {
+  content: "";
+  width: 8px;
+  height: 4px;
+  border-left: 1.6px solid #07202c;
+  border-bottom: 1.6px solid #07202c;
+  transform: rotate(-45deg) translate(0, -1px);
+}
+
+.slider {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 1px 10px;
+  margin: 7px 0 2px;
+}
+
+.slider label { font-size: 11.5px; color: rgba(236, 246, 255, 0.86); }
+.slider .val {
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+input[type="range"] {
+  grid-column: 1 / -1;
+  appearance: none;
+  width: 100%;
+  height: 2px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.22);
+  margin: 8px 0 4px;
+  cursor: pointer;
+}
+
+input[type="range"]::-webkit-slider-thumb {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #f5fbff;
+  box-shadow: 0 0 10px rgba(160, 220, 255, 0.85);
+}
+
+.text-btn {
+  margin-top: 8px;
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: 500 12px/1 "Outfit", sans-serif;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 6px 0;
+  cursor: pointer;
+}
+
+.text-btn:hover { color: white; }
+
+.fit-note {
+  margin: 8px 0 0;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.fit-status {
+  margin-top: 10px;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  color: var(--ice);
+}
+
+.hint, .toast {
+  position: fixed;
+  z-index: 4;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  color: rgba(255, 255, 255, 0.72);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+}
+
+.hint { bottom: calc(22px + env(safe-area-inset-bottom, 0px)); }
+
+.toast {
+  z-index: 6;
+  bottom: calc(52px + env(safe-area-inset-bottom, 0px));
+  max-width: min(520px, calc(100vw - 48px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)));
+  padding: 10px 14px;
+  line-height: 1.4;
+  border-radius: 18px;
+  background: rgba(8, 12, 18, 0.78);
+  border: 1px solid var(--line);
+  backdrop-filter: blur(12px);
+  opacity: 0;
+  transform: translateX(-50%) translateY(8px);
+  transition: opacity 0.35s ease, transform 0.35s ease;
+  text-align: center;
+}
+
+.toast.is-on { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+.lens {
+  position: fixed;
+  z-index: 3;
+  width: 80px;
+  height: 80px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(232, 250, 255, 0.92);
+  box-shadow: 0 0 16px rgba(160, 220, 255, 0.45), inset 0 0 18px rgba(180, 230, 255, 0.16);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  display: none;
+}
+
+.lens::after {
+  content: "";
+  position: absolute;
+  inset: -9px;
+  border-radius: 50%;
+  border: 1px solid rgba(190, 235, 255, 0.28);
+}
+
+.lens.is-on { display: block; }
+
+.boot {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(ellipse at 50% 42%, #122033 0%, #05070b 58%);
+  transition: opacity 0.8s ease;
+}
+
+.boot.is-done { opacity: 0; pointer-events: none; }
+
+.boot-mark {
+  font-size: 28px;
+  letter-spacing: 0.28em;
+  text-transform: uppercase;
+  text-align: center;
+}
+
+.boot-sub {
+  margin-top: 8px;
+  text-align: center;
+  font-size: 11px;
+  letter-spacing: 0.28em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+body.hide-ui .topbar,
+body.hide-ui .panel,
+body.hide-ui .hint { opacity: 0; pointer-events: none; }
+
+button:focus-visible, input:focus-visible {
+  outline: 2px solid rgba(170, 225, 255, 0.85);
+  outline-offset: 3px;
+}
+
+@media (max-width: 760px) {
+  .panel {
+    top: calc(64px + env(safe-area-inset-top, 0px));
+    right: calc(10px + env(safe-area-inset-right, 0px));
+    width: min(210px, calc(100vw - 20px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)));
+    max-height: calc(100dvh - 80px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  }
+  .topbar {
+    top: calc(12px + env(safe-area-inset-top, 0px));
+    left: calc(12px + env(safe-area-inset-left, 0px));
+    right: calc(12px + env(safe-area-inset-right, 0px));
+  }
+  .brand-mark { font-size: 15px; }
+  .cam-btn { height: 44px; padding: 0 16px 0 14px; font-size: 12px; }
+  .panel-toggle { width: 44px; height: 44px; }
+  .tab { min-height: 40px; }
+  .toast { font-size: 14px; bottom: calc(24px + env(safe-area-inset-bottom, 0px)); }
+  .hint { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .boot { transition: none; }
+}
+
+.solid-block {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.solid-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.mini-btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--ice);
+  font: 500 11px/1 "Outfit", sans-serif;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  padding: 0;
+}
+
+.mini-btn:hover { color: white; }
+
+.solid-note {
+  margin: 8px 0 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+#solidity:disabled { opacity: 0.35; }
+
+.brand-mark { letter-spacing: 0.22em; }
+
+</style>
+</head>
+<body>
+  <canvas id="view"></canvas>
+  <div class="vignette" aria-hidden="true"></div>
+  <svg id="leaders" aria-hidden="true"></svg>
+  <div id="labels"></div>
+
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark">Iris</div>
+      <div class="brand-sub">X-ray study</div>
+    </div>
+    <div class="top-actions">
+      <button id="cam-btn" class="cam-btn" type="button" aria-pressed="false">
+        <span class="cam-dot" aria-hidden="true"></span>
+        <span id="cam-label">Camera</span>
+      </button>
+      <button id="panel-toggle" class="panel-toggle" type="button" aria-expanded="false" aria-controls="panel" aria-label="Controls" title="Controls">
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+          <path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" d="M4 7h16M4 12h16M4 17h16" />
+          <circle cx="8" cy="7" r="1.7" fill="currentColor" />
+          <circle cx="15" cy="12" r="1.7" fill="currentColor" />
+          <circle cx="10" cy="17" r="1.7" fill="currentColor" />
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <aside class="panel" id="panel" hidden>
+    <div class="tabs" role="tablist">
+      <button type="button" class="tab is-on" data-tab="layers" role="tab" aria-selected="true">Layers</button>
+      <button type="button" class="tab" data-tab="look" role="tab" aria-selected="false">Look</button>
+      <button type="button" class="tab" data-tab="fit" role="tab" aria-selected="false">Gaze</button>
+    </div>
+    <div class="tab-page is-on" id="page-layers">
+      <div class="layer" data-part="cornea"><i class="swatch" style="--swatch:#e7f7ff"></i><button type="button" class="part-name" data-select="cornea">Cornea</button><input type="checkbox" data-layer="cornea" checked /></div>
+      <div class="layer" data-part="iris"><i class="swatch" style="--swatch:#3aa0b8"></i><button type="button" class="part-name" data-select="iris">Iris</button><input type="checkbox" data-layer="iris" checked /></div>
+      <div class="layer" data-part="pupil"><i class="swatch" style="--swatch:#2a211c"></i><button type="button" class="part-name" data-select="pupil">Pupil</button><input type="checkbox" data-layer="pupil" checked /></div>
+      <div class="layer" data-part="lens"><i class="swatch" style="--swatch:#f4fbff"></i><button type="button" class="part-name" data-select="lens">Lens</button><input type="checkbox" data-layer="lens" checked /></div>
+      <div class="layer" data-part="sclera"><i class="swatch" style="--swatch:#d7f4ff"></i><button type="button" class="part-name" data-select="sclera">Sclera</button><input type="checkbox" data-layer="sclera" checked /></div>
+      <div class="layer" data-part="choroid"><i class="swatch" style="--swatch:#6e2a3a"></i><button type="button" class="part-name" data-select="choroid">Choroid</button><input type="checkbox" data-layer="choroid" checked /></div>
+      <div class="layer" data-part="retina"><i class="swatch" style="--swatch:#5a3030"></i><button type="button" class="part-name" data-select="retina">Retina</button><input type="checkbox" data-layer="retina" checked /></div>
+      <div class="layer" data-part="vessels"><i class="swatch" style="--swatch:#ff6a6a"></i><button type="button" class="part-name" data-select="vessels">Blood vessels</button><input type="checkbox" data-layer="vessels" checked /></div>
+      <div class="layer" data-part="nerve"><i class="swatch" style="--swatch:#f3e7d8"></i><button type="button" class="part-name" data-select="nerve">Optic nerve</button><input type="checkbox" data-layer="nerve" checked /></div>
+      <div class="layer" data-part="muscles"><i class="swatch" style="--swatch:#f0c9d4"></i><button type="button" class="part-name" data-select="muscles">Muscles</button><input type="checkbox" data-layer="muscles" /></div>
+      <div class="layer" data-part="vitreous"><i class="swatch" style="--swatch:#d7ecff"></i><button type="button" class="part-name" data-select="vitreous">Vitreous</button><input type="checkbox" data-layer="vitreous" checked /></div>
+      <div class="layer" data-part="lids"><i class="swatch" style="--swatch:#f6e7ee"></i><button type="button" class="part-name" data-select="lids">Lids</button><input type="checkbox" data-layer="lids" /></div>
+      <div class="solid-block">
+        <div class="solid-head"><span>Selected</span><button type="button" class="mini-btn" id="select-all">All</button></div>
+        <p class="solid-note" id="solid-target">Click a part, or its name</p>
+        <div class="slider">
+          <label for="solidity">Opacity</label>
+          <span class="val" id="solidity-val">Glass</span>
+          <input id="solidity" type="range" min="0" max="1" step="0.01" value="0" disabled />
+        </div>
+      </div>
+    </div>
+    <div class="tab-page" id="page-look">
+      <div class="slider"><label for="glow">Glow</label><span class="val" id="glow-val">0.55</span><input id="glow" type="range" min="0.1" max="1.5" step="0.01" value="0.55" /></div>
+      <div class="slider"><label for="opacity">Transparency</label><span class="val" id="opacity-val">1.00</span><input id="opacity" type="range" min="0.35" max="1.4" step="0.01" value="1" /></div>
+      <div class="slider"><label for="hue">Iris hue</label><span class="val" id="hue-val">0°</span><input id="hue" type="range" min="-80" max="80" step="1" value="0" /></div>
+      <div class="slider"><label for="solidity-all">Solidity</label><span class="val" id="solidity-all-val">Glass</span><input id="solidity-all" type="range" min="0" max="1" step="0.01" value="0" /></div>
+      <label class="check"><input id="labels-toggle" type="checkbox" checked /><span>Labels</span></label>
+      <label class="check"><input id="spin-toggle" type="checkbox" /><span>Idle orbit</span></label>
+      <button type="button" class="text-btn" id="reset-glass">Reset glass</button>
+    </div>
+    <div class="tab-page" id="page-fit">
+      <label class="check"><input id="gaze-toggle" type="checkbox" checked /><span>Look at cursor</span></label>
+      <label class="check"><input id="blink-toggle" type="checkbox" /><span>Occasional blinks</span></label>
+      <div class="slider"><label for="pupil">Pupil</label><span class="val" id="pupil-val">0.32</span><input id="pupil" type="range" min="0.12" max="0.55" step="0.01" value="0.32" /></div>
+      <div class="slider"><label for="react">Light response</label><span class="val" id="react-val">0.60</span><input id="react" type="range" min="0" max="1" step="0.01" value="0.6" /></div>
+      <p class="fit-note">The pupil widens when the cursor leaves the eye and tightens when it draws near. With the camera on, the gaze follows your face.</p>
+      <div class="fit-status" id="fit-status">Camera off</div>
+    </div>
+  </aside>
+  <p class="hint" id="hint">Drag to orbit · The eye watches the cursor · H hides controls</p>
+  <div class="toast" id="toast" role="status"></div>
+  <div class="boot" id="boot"><div><div class="boot-mark">Iris</div><div class="boot-sub">X-ray study</div></div></div>
+  <script>
+    window.addEventListener('error', function (event) {
+      var el = document.querySelector('#boot .boot-sub');
+      if (!el) return;
+      if (/three|import|module|webgl|failed to fetch/i.test(String(event && event.message || ''))) {
+        el.textContent = 'Could not load. Chrome needs a network connection for Three.js.';
+      }
+    });
+  </script>
+  <script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+  }
+}
+</script>
+<script type="module">
+/* Iris X-Ray Eye. Three.js and MediaPipe load from the CDN. */
+
+// src/eye/main.js
+import * as THREE4 from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
+import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+
+// src/labels.js
+import * as THREE from "three";
+var _anchor = new THREE.Vector3();
+var _head = new THREE.Vector3();
+var _camDir = new THREE.Vector3();
+var _out = new THREE.Vector3();
+var _toCam = new THREE.Vector3();
+function smoothstep(edge0, edge1, x) {
+  const t = Math.min(1, Math.max(0, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
+function createLabelLayer(sway, specs, camera2) {
+  const svg = document.getElementById("leaders");
+  const root = document.getElementById("labels");
+  const nodes = specs.map((spec) => {
+    const anchor = new THREE.Object3D();
+    anchor.position.copy(spec.anchor);
+    sway.add(anchor);
+    const head = new THREE.Object3D();
+    const out = spec.out.clone();
+    if (out.lengthSq() < 1e-6) out.set(0, 1, 0);
+    out.normalize();
+    head.position.copy(spec.anchor).addScaledVector(out, spec.distance);
+    sway.add(head);
+    const el = document.createElement("div");
+    el.className = "callout";
+    el.textContent = spec.name;
+    root.appendChild(el);
+    const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+    svg.appendChild(line);
+    const dot = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    dot.setAttribute("r", "1.7");
+    svg.appendChild(dot);
+    return {
+      layer: spec.layer,
+      anchor,
+      head,
+      el,
+      line,
+      dot,
+      fade: 0,
+      x: 0,
+      y: 0,
+      homeX: 0,
+      homeY: 0,
+      ax: 0,
+      ay: 0,
+      show: false
+    };
+  });
+  let enabled = true;
+  function resize2() {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
+  }
+  function hideNode(node) {
+    node.el.style.opacity = "0";
+    node.line.setAttribute("stroke-opacity", "0");
+    node.dot.setAttribute("fill-opacity", "0");
+  }
+  function update(layerOn2) {
+    resize2();
+    if (!enabled) {
+      nodes.forEach(hideNode);
+      return;
+    }
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    camera2.getWorldDirection(_camDir);
+    const hideUi = document.body.classList.contains("hide-ui");
+    const obstacles = [];
+    if (!hideUi) {
+      for (const el of document.querySelectorAll("#panel, .top-actions")) {
+        if (el.hidden) continue;
+        const rect = el.getBoundingClientRect();
+        if (rect.width > 8 && rect.height > 8) obstacles.push(rect);
+      }
+    }
+    for (const node of nodes) {
+      node.anchor.getWorldPosition(_anchor);
+      node.head.getWorldPosition(_head);
+      _out.copy(_head).sub(_anchor);
+      const reach = _out.length();
+      if (reach > 1e-5) _out.multiplyScalar(1 / reach);
+      _toCam.copy(camera2.position).sub(_anchor).normalize();
+      const inFront = _anchor.clone().sub(camera2.position).dot(_camDir) > 0.05;
+      const facing = _out.dot(_toCam);
+      const layerOk = layerOn2(node.layer);
+      const target = inFront && layerOk ? smoothstep(-0.08, 0.42, facing) : 0;
+      node.fade += (target - node.fade) * 0.18;
+      node.show = node.fade > 0.04 && target > 0.02;
+      const ndcA = _anchor.clone().project(camera2);
+      const ndcH = _head.clone().project(camera2);
+      node.ax = (ndcA.x * 0.5 + 0.5) * w;
+      node.ay = (-ndcA.y * 0.5 + 0.5) * h;
+      node.homeX = (ndcH.x * 0.5 + 0.5) * w;
+      node.homeY = (-ndcH.y * 0.5 + 0.5) * h;
+      node.x = node.homeX;
+      node.y = node.homeY;
+    }
+    const active = nodes.filter((n) => n.show);
+    for (let pass = 0; pass < 10; pass += 1) {
+      for (let i = 0; i < active.length; i += 1) {
+        for (let j = i + 1; j < active.length; j += 1) {
+          const a = active[i];
+          const b = active[j];
+          const dx0 = b.x - a.x;
+          const dy0 = b.y - a.y;
+          const nx = dx0 / 92;
+          const ny = dy0 / 22;
+          const d = Math.hypot(nx, ny) || 1e-4;
+          if (d < 1) {
+            const push = (1 - d) * 0.55;
+            const dist = Math.hypot(dx0, dy0) || 1;
+            const dx = dx0 / dist;
+            const dy = dy0 / dist;
+            a.x -= dx * push * 92;
+            a.y -= dy * push * 22;
+            b.x += dx * push * 92;
+            b.y += dy * push * 22;
+          }
+        }
+      }
+      for (const node of active) {
+        node.x += (node.homeX - node.x) * 0.12;
+        node.y += (node.homeY - node.y) * 0.12;
+        const driftX = node.x - node.homeX;
+        const driftY = node.y - node.homeY;
+        const drift = Math.hypot(driftX, driftY);
+        if (drift > 70) {
+          node.x = node.homeX + driftX / drift * 70;
+          node.y = node.homeY + driftY / drift * 70;
+        }
+        node.x = Math.min(w - 16, Math.max(16, node.x));
+        node.y = Math.min(h - 16, Math.max(16, node.y));
+        const boxL = node.x - 120;
+        const boxR = node.x + 120;
+        const boxT = node.y - 14;
+        const boxB = node.y + 14;
+        for (const rect of obstacles) {
+          const overlaps = boxR > rect.left && boxL < rect.right && boxB > rect.top && boxT < rect.bottom;
+          if (!overlaps) continue;
+          if (rect.left > w * 0.45) node.x = Math.min(node.x, rect.left - 108);
+          else node.x = Math.max(node.x, rect.right + 28);
+        }
+      }
+    }
+    for (const node of nodes) {
+      if (!node.show) {
+        hideNode(node);
+        continue;
+      }
+      const opacity = Math.max(0, Math.min(1, node.fade));
+      const side = node.x >= node.ax ? 1 : -1;
+      node.el.style.opacity = opacity.toFixed(3);
+      node.el.style.left = `${node.x}px`;
+      node.el.style.top = `${node.y}px`;
+      node.el.style.transform = side > 0 ? "translate(10px, -50%)" : "translate(calc(-100% - 10px), -50%)";
+      const dx = node.x - node.ax;
+      const dy = node.y - node.ay;
+      const len = Math.hypot(dx, dy) || 1;
+      const gap = 12;
+      const x2 = node.x - dx / len * gap * (side > 0 ? 0.2 : 1);
+      const y2 = node.y - dy / len * gap;
+      node.line.setAttribute("x1", node.ax.toFixed(1));
+      node.line.setAttribute("y1", node.ay.toFixed(1));
+      node.line.setAttribute("x2", x2.toFixed(1));
+      node.line.setAttribute("y2", y2.toFixed(1));
+      node.line.setAttribute("stroke", "rgba(255,255,255,0.82)");
+      node.line.setAttribute("stroke-width", "1");
+      node.line.setAttribute("stroke-opacity", opacity.toFixed(3));
+      node.dot.setAttribute("cx", node.ax.toFixed(1));
+      node.dot.setAttribute("cy", node.ay.toFixed(1));
+      node.dot.setAttribute("fill", "white");
+      node.dot.setAttribute("fill-opacity", opacity.toFixed(3));
+    }
+  }
+  return {
+    update,
+    setEnabled(value) {
+      enabled = value;
+      if (!value) nodes.forEach(hideNode);
+    }
+  };
+}
+
+// src/panel.js
+function bindPanel() {
+  const toggle = document.getElementById("panel-toggle");
+  const panel = document.getElementById("panel");
+  const setOpen = (open) => {
+    document.body.classList.toggle("panel-open", open);
+    if (toggle) toggle.setAttribute("aria-expanded", open ? "true" : "false");
+    if (panel) panel.hidden = !open;
+  };
+  setOpen(false);
+  toggle?.addEventListener("click", () => {
+    setOpen(!document.body.classList.contains("panel-open"));
+  });
+  window.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      setOpen(false);
+      return;
+    }
+    const field = event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement;
+    if (field) return;
+    if (event.key === "h" || event.key === "H") document.body.classList.toggle("hide-ui");
+  });
+}
+
+// src/eye/buildEye.js
+import * as THREE3 from "three";
+
+// src/eye/shaders.js
+import * as THREE2 from "three";
+var VERT = (
+  /* glsl */
+  `
+varying vec3 vWorld;
+varying vec3 vNormalW;
+varying vec3 vLocal;
+varying vec2 vUv;
+
+void main() {
+  vec4 world = modelMatrix * vec4(position, 1.0);
+  vWorld = world.xyz;
+  vLocal = position;
+  vNormalW = normalize(mat3(modelMatrix) * normal);
+  vUv = uv;
+  gl_Position = projectionMatrix * viewMatrix * world;
+}
+`
+);
+var GLASS_FRAG = (
+  /* glsl */
+  `
+precision highp float;
+uniform float uTime;
+uniform float uGlow;
+uniform float uOpacity;
+uniform float uHue;
+uniform float uSolid;
+uniform float uHighlight;
+uniform vec3 uColor;
+uniform float uBaseAlpha;
+uniform float uFresnelPow;
+uniform float uRim;
+uniform float uVein;
+uniform float uBody;
+varying vec3 vWorld;
+varying vec3 vNormalW;
+varying vec3 vLocal;
+varying vec2 vUv;
+
+vec3 hueShift(vec3 color, float h) {
+  const vec3 k = vec3(0.57735027);
+  float c = cos(h);
+  float s = sin(h);
+  return color * c + cross(k, color) * s + k * dot(k, color) * (1.0 - c);
+}
+
+float hash(vec3 p) {
+  p = fract(p * 0.1031);
+  p += dot(p, p.yzx + 33.33);
+  return fract((p.x + p.y) * p.z);
+}
+
+void main() {
+  vec3 N = normalize(vNormalW);
+  if (!gl_FrontFacing) N = -N;
+  vec3 V = normalize(cameraPosition - vWorld);
+  vec3 L = normalize(vec3(0.35, 0.8, 0.55));
+  vec3 H = normalize(L + V);
+  float ndv = clamp(dot(N, V), 0.0, 1.0);
+  float fres = pow(1.0 - ndv, uFresnelPow);
+  float diff = pow(clamp(dot(N, L), 0.0, 1.0), 0.85);
+  float spec = pow(clamp(dot(N, H), 0.0, 1.0), 80.0);
+  vec3 tint = hueShift(uColor, uHue);
+  float shimmer = 0.5 + 0.5 * sin(dot(vWorld, vec3(0.6, 1.2, 0.4)) * 3.0 - uTime * 0.7);
+  vec3 rim = mix(vec3(0.65, 0.9, 1.0), vec3(1.0, 0.78, 0.86), shimmer * 0.35);
+  vec3 col = tint * (0.16 + 0.55 * diff) * uBody;
+  col += rim * fres * 0.9 * uRim;
+  col += vec3(0.85, 0.96, 1.0) * fres * fres * 0.55 * uRim;
+  col += vec3(1.0) * spec * 0.65 * uRim;
+  if (uVein > 0.5) {
+    float n = hash(floor(normalize(vLocal) * 18.0));
+    col += rim * smoothstep(0.72, 0.95, n) * 0.35;
+  }
+  col *= uGlow;
+  vec3 solidCol = tint * (0.5 + 0.38 * diff);
+  solidCol += rim * fres * 0.4;
+  solidCol += vec3(1.0) * spec * 0.15;
+  solidCol *= uGlow * 0.72;
+  col = mix(col, solidCol, uSolid);
+  col += vec3(0.75, 0.93, 1.0) * fres * uHighlight * 0.55;
+  float alpha = clamp(uBaseAlpha * (0.45 + 0.7 * fres), 0.0, 0.88);
+  alpha *= uOpacity;
+  float solidAlpha = clamp(uOpacity, 0.0, 1.0);
+  alpha = mix(alpha, solidAlpha, uSolid);
+  gl_FragColor = vec4(col, alpha);
+}
+`
+);
+var IRIS_FRAG = (
+  /* glsl */
+  `
+precision highp float;
+uniform float uGlow;
+uniform float uOpacity;
+uniform float uHue;
+uniform float uSolid;
+uniform float uHighlight;
+uniform float uPupil;
+uniform float uIrisScale;
+uniform sampler2D uIrisMap;
+varying vec3 vWorld;
+varying vec3 vNormalW;
+varying vec3 vLocal;
+
+vec3 hueShift(vec3 color, float h) {
+  const vec3 k = vec3(0.57735027);
+  float c = cos(h);
+  float s = sin(h);
+  return color * c + cross(k, color) * s + k * dot(k, color) * (1.0 - c);
+}
+
+void main() {
+  float rad = length(vLocal.xy) / uIrisScale;
+  float pupil = clamp(uPupil, 0.08, 0.62);
+  if (rad < pupil || rad > 1.0) discard;
+  vec3 V = normalize(cameraPosition - vWorld);
+  vec2 uv = vLocal.xy / uIrisScale * 0.5 + 0.5;
+  float h = texture2D(uIrisMap, uv).a;
+  vec2 parallax = V.xy * (h - 0.45) * 0.045;
+  vec4 tex = texture2D(uIrisMap, uv - parallax);
+  vec3 col = hueShift(tex.rgb, uHue);
+  float t = clamp((rad - pupil) / (1.0 - pupil), 0.0, 1.0);
+  col *= smoothstep(0.0, 0.045, t);
+  col = mix(col, vec3(0.05, 0.02, 0.015), exp(-t * t * 90.0) * 0.65);
+  vec3 N = normalize(vNormalW);
+  vec3 radial = normalize(vec3(vLocal.xy, 0.0));
+  N = normalize(N + radial * (h - 0.5) * 0.85);
+  vec3 L = normalize(vec3(-0.3, 0.65, 0.75));
+  float diff = pow(clamp(dot(N, L), 0.0, 1.0), 0.9);
+  float spec = pow(clamp(dot(N, normalize(L + V)), 0.0, 1.0), 48.0);
+  float fres = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 2.6);
+  col *= 0.72 + 0.4 * diff;
+  col += vec3(1.0, 0.95, 0.9) * spec * 0.08;
+  col *= uGlow;
+  vec2 winUv = (vLocal.xy - vec2(-0.1, 0.14)) / vec2(0.15, 0.09);
+  float window = exp(-dot(winUv, winUv));
+  float catchLt = smoothstep(0.018, 0.0, length(vLocal.xy - vec2(-0.04, 0.07)));
+  col += vec3(0.9, 0.96, 1.0) * window * 0.42;
+  col += vec3(1.0) * catchLt * 0.9;
+  col += vec3(0.75, 0.92, 1.0) * fres * uHighlight * 0.4;
+  float alpha = mix(1.0, 1.0, uSolid) * clamp(uOpacity, 0.0, 1.0);
+  gl_FragColor = vec4(col, alpha);
+}
+`
+);
+var CORNEA_FRAG = (
+  /* glsl */
+  `
+precision highp float;
+uniform float uSolid;
+uniform float uHighlight;
+uniform float uOpacity;
+varying vec3 vWorld;
+varying vec3 vNormalW;
+varying vec3 vLocal;
+
+void main() {
+  vec3 N = normalize(vNormalW);
+  if (!gl_FrontFacing) N = -N;
+  vec3 V = normalize(cameraPosition - vWorld);
+  float ndv = clamp(dot(N, V), 0.0, 1.0);
+  float fres = pow(1.0 - ndv, 2.8);
+  vec2 win = (vLocal.xy - vec2(-0.16, 0.2)) / vec2(0.22, 0.14);
+  float window = exp(-dot(win, win) * 1.1);
+  float catch = smoothstep(0.035, 0.0, length(vLocal.xy - vec2(-0.08, 0.12)));
+  vec3 col = vec3(0.72, 0.88, 1.0) * fres * 1.15;
+  col += vec3(0.92, 0.96, 1.0) * window * 0.85;
+  col += vec3(1.0) * catch * 1.8;
+  col += vec3(0.8, 0.95, 1.0) * fres * uHighlight * 0.5;
+  float alpha = clamp(fres * 0.72 + window * 0.5 + catch, 0.0, 1.0);
+  alpha = mix(alpha, 1.0, uSolid) * clamp(uOpacity, 0.35, 1.0);
+  gl_FragColor = vec4(col, alpha);
+}
+`
+);
+var PUPIL_FRAG = (
+  /* glsl */
+  `
+precision highp float;
+uniform float uRed;
+varying vec3 vLocal;
+varying vec3 vNormalW;
+varying vec3 vWorld;
+
+void main() {
+  vec3 N = normalize(vNormalW);
+  vec3 V = normalize(cameraPosition - vWorld);
+  float fres = pow(1.0 - abs(dot(N, V)), 2.4);
+  float r = clamp(length(vLocal.xy), 0.0, 1.0);
+  float red = exp(-r * r * 3.2) * uRed;
+  vec3 col = vec3(0.012, 0.004, 0.008) + vec3(0.55, 0.06, 0.04) * red + vec3(0.25, 0.02, 0.02) * fres * 0.18;
+  gl_FragColor = vec4(col, 1.0);
+}
+`
+);
+var RETINA_FRAG = (
+  /* glsl */
+  `
+precision highp float;
+uniform float uTime;
+uniform float uGlow;
+uniform float uOpacity;
+uniform float uHue;
+uniform float uSolid;
+uniform float uHighlight;
+uniform float uVessels;
+varying vec3 vWorld;
+varying vec3 vNormalW;
+varying vec3 vLocal;
+
+vec3 hueShift(vec3 color, float h) {
+  const vec3 k = vec3(0.57735027);
+  float c = cos(h);
+  float s = sin(h);
+  return color * c + cross(k, color) * s + k * dot(k, color) * (1.0 - c);
+}
+
+void main() {
+  vec3 p = normalize(vLocal);
+  vec3 disc = normalize(vec3(0.23, 0.04, -0.97));
+  vec3 up = vec3(0.0, 1.0, 0.0);
+  vec3 tang = normalize(cross(disc, up));
+  vec3 bit = cross(tang, disc);
+  vec3 rel = p - disc * dot(p, disc);
+  float d = length(rel);
+  float ang = atan(dot(rel, bit), dot(rel, tang));
+  float vessels = 0.0;
+  for (int i = 0; i < 10; i++) {
+    float fi = float(i);
+    float branch = fi * 0.628 + sin(fi * 2.1) * 0.18;
+    float delta = abs(atan(sin(ang - branch), cos(ang - branch)));
+    float wob = sin(d * 28.0 + fi * 1.7) * 0.012;
+    float width = 0.018 + d * 0.03;
+    float line = smoothstep(width, width * 0.2, delta + wob);
+    float reach = smoothstep(1.05, 0.02, d) * smoothstep(0.0, 0.04, d);
+    if (i > 6) reach *= smoothstep(0.15, 0.45, d);
+    vessels = max(vessels, line * reach);
+  }
+  float discGlow = exp(-d * d * 28.0);
+  vec3 tissue = hueShift(vec3(0.22, 0.07, 0.09), uHue);
+  vec3 blood = hueShift(vec3(1.0, 0.28, 0.32), uHue);
+  vec3 col = tissue * (0.25 + 0.25 * (1.0 - d));
+  col += blood * vessels * uVessels * 3.4;
+  col += vec3(1.0, 0.82, 0.7) * discGlow * 0.9;
+  vec3 N = normalize(vNormalW);
+  if (!gl_FrontFacing) N = -N;
+  float fres = pow(1.0 - clamp(dot(N, normalize(cameraPosition - vWorld)), 0.0, 1.0), 2.2);
+  col += vec3(1.0, 0.75, 0.7) * fres * 0.18;
+  col *= uGlow;
+  col += vec3(1.0, 0.85, 0.85) * fres * uHighlight * 0.4;
+  float alpha = mix(0.18, 0.85, uSolid) * clamp(uOpacity, 0.0, 1.0);
+  if (uVessels > 1.5) {
+    alpha = vessels * mix(0.85, 1.0, uSolid) * clamp(uOpacity, 0.0, 1.0);
+    col = blood * (0.6 + vessels) * uGlow + vec3(1.0, 0.9, 0.85) * discGlow;
+    if (alpha < 0.03) discard;
+  }
+  gl_FragColor = vec4(col, alpha);
+}
+`
+);
+function createEyeMaterials() {
+  const shared = {
+    uTime: { value: 0 },
+    uGlow: { value: 1 },
+    uOpacity: { value: 1 },
+    uHue: { value: 0 }
+  };
+  const glass = (opts) => {
+    const mode = opts.mode ?? 0;
+    const blending = mode > 0 ? THREE2.AdditiveBlending : THREE2.NormalBlending;
+    const material = new THREE2.ShaderMaterial({
+      uniforms: {
+        uTime: shared.uTime,
+        uGlow: shared.uGlow,
+        uOpacity: shared.uOpacity,
+        uHue: shared.uHue,
+        uSolid: { value: 0 },
+        uHighlight: { value: 0 },
+        uColor: { value: new THREE2.Color(opts.color || "#d7f4ff") },
+        uBaseAlpha: { value: opts.alpha ?? 0.35 },
+        uFresnelPow: { value: opts.fresnel ?? 2.2 },
+        uRim: { value: opts.rim ?? 1 },
+        uVein: { value: opts.vein ?? 0 },
+        uBody: { value: opts.body ?? 1 }
+      },
+      vertexShader: VERT,
+      fragmentShader: GLASS_FRAG,
+      transparent: true,
+      depthWrite: false,
+      side: THREE2.DoubleSide,
+      blending
+    });
+    material.userData.kind = "glass";
+    material.userData.baseBlending = blending;
+    material.userData.flagSig = `1|0|${blending}`;
+    return material;
+  };
+  const iris = new THREE2.ShaderMaterial({
+    uniforms: {
+      uTime: shared.uTime,
+      uGlow: shared.uGlow,
+      uOpacity: shared.uOpacity,
+      uHue: shared.uHue,
+      uSolid: { value: 0 },
+      uHighlight: { value: 0 },
+      uPupil: { value: 0.28 },
+      uIrisScale: { value: 0.58 },
+      uIrisMap: { value: null }
+    },
+    vertexShader: VERT,
+    fragmentShader: IRIS_FRAG,
+    transparent: false,
+    depthWrite: true,
+    side: THREE2.DoubleSide
+  });
+  iris.userData.kind = "iris";
+  iris.userData.flagSig = "opaque";
+  const retina = (vessels) => {
+    const material = new THREE2.ShaderMaterial({
+      uniforms: {
+        uTime: shared.uTime,
+        uGlow: shared.uGlow,
+        uOpacity: shared.uOpacity,
+        uHue: shared.uHue,
+        uSolid: { value: 0 },
+        uHighlight: { value: 0 },
+        uVessels: { value: vessels }
+      },
+      vertexShader: VERT,
+      fragmentShader: RETINA_FRAG,
+      transparent: true,
+      depthWrite: false,
+      side: THREE2.DoubleSide,
+      blending: vessels > 1.5 ? THREE2.AdditiveBlending : THREE2.NormalBlending
+    });
+    material.userData.kind = vessels > 1.5 ? "vessels" : "retina";
+    material.userData.baseBlending = material.blending;
+    material.userData.flagSig = vessels > 1.5 ? "vessels" : "retina";
+    return material;
+  };
+  const corneaWet = new THREE2.ShaderMaterial({
+    uniforms: {
+      uSolid: { value: 0 },
+      uHighlight: { value: 0 },
+      uOpacity: shared.uOpacity
+    },
+    vertexShader: VERT,
+    fragmentShader: CORNEA_FRAG,
+    transparent: true,
+    depthWrite: false,
+    depthTest: false,
+    side: THREE2.FrontSide
+  });
+  corneaWet.userData.kind = "cornea-wet";
+  corneaWet.userData.flagSig = "wet";
+  const pupil = new THREE2.ShaderMaterial({
+    uniforms: { uRed: { value: 0.045 } },
+    vertexShader: VERT,
+    fragmentShader: PUPIL_FRAG,
+    side: THREE2.DoubleSide,
+    depthWrite: true
+  });
+  pupil.userData.kind = "pupil-well";
+  return { shared, glass, iris, corneaWet, pupil, retina: retina(0), vessels: retina(2) };
+}
+
+// src/eye/buildEye.js
+var IRIS_R = 0.58;
+function shellGeometry(radius, theta0, theta1, rows, cols, phi0 = 0, phi1 = Math.PI * 2) {
+  const positions = [];
+  const uvs = [];
+  const indices = [];
+  for (let i = 0; i <= rows; i += 1) {
+    const theta = theta0 + (theta1 - theta0) * i / rows;
+    for (let j = 0; j <= cols; j += 1) {
+      const phi = phi0 + (phi1 - phi0) * j / cols;
+      positions.push(
+        radius * Math.sin(theta) * Math.cos(phi),
+        radius * Math.sin(theta) * Math.sin(phi),
+        radius * Math.cos(theta)
+      );
+      uvs.push(j / cols, i / rows);
+    }
+  }
+  for (let i = 0; i < rows; i += 1) {
+    for (let j = 0; j < cols; j += 1) {
+      const a = i * (cols + 1) + j;
+      const b = a + cols + 1;
+      indices.push(a, b, a + 1, b, b + 1, a + 1);
+    }
+  }
+  const geo = new THREE3.BufferGeometry();
+  geo.setAttribute("position", new THREE3.Float32BufferAttribute(positions, 3));
+  geo.setAttribute("uv", new THREE3.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+function corneaGeometry() {
+  const radius = 0.7;
+  const centerZ = 0.48;
+  const rows = 36;
+  const cols = 64;
+  const thetaMax = 0.78;
+  const positions = [];
+  const uvs = [];
+  const indices = [];
+  for (let i = 0; i <= rows; i += 1) {
+    const theta = thetaMax * i / rows;
+    for (let j = 0; j <= cols; j += 1) {
+      const phi = j / cols * Math.PI * 2;
+      positions.push(
+        radius * Math.sin(theta) * Math.cos(phi),
+        radius * Math.sin(theta) * Math.sin(phi),
+        radius * Math.cos(theta) + centerZ
+      );
+      uvs.push(j / cols, i / rows);
+    }
+  }
+  for (let i = 0; i < rows; i += 1) {
+    for (let j = 0; j < cols; j += 1) {
+      const a = i * (cols + 1) + j;
+      const b = a + cols + 1;
+      indices.push(a, a + 1, b, a + 1, b + 1, b);
+    }
+  }
+  const geo = new THREE3.BufferGeometry();
+  geo.setAttribute("position", new THREE3.Float32BufferAttribute(positions, 3));
+  geo.setAttribute("uv", new THREE3.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+function irisGeometry() {
+  const rows = 40;
+  const cols = 96;
+  const inner = 0.06;
+  const positions = [];
+  const uvs = [];
+  const indices = [];
+  for (let i = 0; i <= rows; i += 1) {
+    const t = i / rows;
+    const rad = inner + (IRIS_R - inner) * t;
+    const dip = (1 - t) ** 1.35 * 0.07;
+    for (let j = 0; j <= cols; j += 1) {
+      const phi = j / cols * Math.PI * 2;
+      positions.push(Math.cos(phi) * rad, Math.sin(phi) * rad, 0.62 - dip);
+      uvs.push(j / cols, t);
+    }
+  }
+  for (let i = 0; i < rows; i += 1) {
+    for (let j = 0; j < cols; j += 1) {
+      const a = i * (cols + 1) + j;
+      const b = a + cols + 1;
+      indices.push(a, b, a + 1, b, b + 1, a + 1);
+    }
+  }
+  const geo = new THREE3.BufferGeometry();
+  geo.setAttribute("position", new THREE3.Float32BufferAttribute(positions, 3));
+  geo.setAttribute("uv", new THREE3.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+function lensGeometry() {
+  const pts = [];
+  const rings = 24;
+  for (let i = 0; i <= rings; i += 1) {
+    const t = i / rings;
+    const y = (t - 0.5) * 0.08;
+    const bulge = Math.sin(t * Math.PI);
+    const r = 0.13 * bulge ** 0.7;
+    pts.push(new THREE3.Vector2(Math.max(r, 1e-3), y));
+  }
+  const geo = new THREE3.LatheGeometry(pts, 48);
+  geo.rotateX(Math.PI / 2);
+  geo.translate(0, 0, 0.46);
+  return geo;
+}
+function tube(points, radius, radial = 8) {
+  const curve = new THREE3.CatmullRomCurve3(points);
+  return new THREE3.TubeGeometry(curve, 28, radius, radial, false);
+}
+function muscleBand(phi, theta0, theta1, width) {
+  const rows = 18;
+  const positions = [];
+  const indices = [];
+  const uvs = [];
+  for (let i = 0; i <= rows; i += 1) {
+    const t = i / rows;
+    const theta = theta0 + (theta1 - theta0) * t;
+    const r = 1.055;
+    const center = new THREE3.Vector3(
+      r * Math.sin(theta) * Math.cos(phi),
+      r * Math.sin(theta) * Math.sin(phi),
+      r * Math.cos(theta)
+    );
+    const nextTheta = theta + 0.02;
+    const ahead = new THREE3.Vector3(
+      Math.sin(nextTheta) * Math.cos(phi),
+      Math.sin(nextTheta) * Math.sin(phi),
+      Math.cos(nextTheta)
+    );
+    const side = new THREE3.Vector3().crossVectors(center.clone().normalize(), ahead).normalize();
+    const taper = Math.sin(Math.PI * t) * 0.72 + 0.28;
+    const a = center.clone().addScaledVector(side, width * taper * 0.5);
+    const b = center.clone().addScaledVector(side, -width * taper * 0.5);
+    positions.push(a.x, a.y, a.z, b.x, b.y, b.z);
+    uvs.push(0, t, 1, t);
+  }
+  for (let i = 0; i < rows; i += 1) {
+    const a = i * 2;
+    indices.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
+  }
+  const geo = new THREE3.BufferGeometry();
+  geo.setAttribute("position", new THREE3.Float32BufferAttribute(positions, 3));
+  geo.setAttribute("uv", new THREE3.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+function sph(radius, theta, phi) {
+  return new THREE3.Vector3(
+    radius * Math.sin(theta) * Math.cos(phi),
+    radius * Math.sin(theta) * Math.sin(phi),
+    radius * Math.cos(theta)
+  );
+}
+function bakeIrisMap(size = 2048) {
+  const perm = new Uint8Array(512);
+  const base = new Uint8Array(256);
+  for (let i = 0; i < 256; i += 1) base[i] = i;
+  let seed = 2026;
+  for (let i = 255; i > 0; i -= 1) {
+    seed = seed * 16807 % 2147483647;
+    const j = seed % (i + 1);
+    const tmp = base[i];
+    base[i] = base[j];
+    base[j] = tmp;
+  }
+  for (let i = 0; i < 512; i += 1) perm[i] = base[i & 255];
+  const fade = (t) => t * t * t * (t * (t * 6 - 15) + 10);
+  const grad = (h, x, y) => {
+    const u = h & 1 ? x : y;
+    const v = h & 2 ? y : x;
+    return (h & 1 ? -u : u) + (h & 2 ? -v : v);
+  };
+  const noise = (x, y) => {
+    const X = Math.floor(x) & 255;
+    const Y = Math.floor(y) & 255;
+    const xf = x - Math.floor(x);
+    const yf = y - Math.floor(y);
+    const u = fade(xf);
+    const v = fade(yf);
+    const aa = perm[perm[X] + Y];
+    const ab = perm[perm[X] + Y + 1];
+    const ba = perm[perm[X + 1] + Y];
+    const bb = perm[perm[X + 1] + Y + 1];
+    const x1 = grad(aa, xf, yf) * (1 - u) + grad(ba, xf - 1, yf) * u;
+    const x2 = grad(ab, xf, yf - 1) * (1 - u) + grad(bb, xf - 1, yf - 1) * u;
+    return (x1 * (1 - v) + x2 * v) * 0.5 + 0.5;
+  };
+  const fbm = (x, y) => {
+    let v = 0;
+    let a = 0.5;
+    let f = 1;
+    for (let i = 0; i < 5; i += 1) {
+      v += a * noise(x * f, y * f);
+      f *= 2.03;
+      a *= 0.5;
+      x += 1.7;
+      y += 9.2;
+    }
+    return v;
+  };
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const smooth = (e0, e1, x) => {
+    const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0)));
+    return t * t * (3 - 2 * t);
+  };
+  const canvas2 = document.createElement("canvas");
+  canvas2.width = size;
+  canvas2.height = size;
+  const ctx = canvas2.getContext("2d", { willReadFrequently: true });
+  const img = ctx.createImageData(size, size);
+  const data = img.data;
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      const u = x / (size - 1) * 2 - 1;
+      const v = (size - 1 - y) / (size - 1) * 2 - 1;
+      const r = Math.hypot(u, v);
+      const i = (y * size + x) * 4;
+      if (r > 1) {
+        data[i + 3] = 0;
+        continue;
+      }
+      const ang = Math.atan2(v, u);
+      const warp = fbm(Math.cos(ang) * 2.2, Math.sin(ang) * 2.2);
+      const warp2 = fbm(ang * 1.3 + 4, r * 2.4);
+      const ang2 = ang + (warp - 0.5) * 1.7 + (warp2 - 0.5) * 0.9;
+      const r2 = Math.min(1, Math.max(0, r + (fbm(ang * 2, r * 5) - 0.5) * 0.07));
+      const stroma = fbm(Math.cos(ang2) * 7.5, Math.sin(ang2) * 7.5 + r2 * 1.4);
+      const fine = fbm(ang2 * 11 + 2, r2 * 1.6);
+      const micro = fbm(ang2 * 23, r2 * 2.4 + 3);
+      let fiber = stroma * 0.5 + fine * 0.33 + micro * 0.17;
+      fiber = fiber ** 0.75;
+      const crypt = smooth(0.58, 0.8, fbm(ang * 2.4 + r * 3, r * 7 + 1.5));
+      const collarR = 0.42 + (fbm(Math.cos(ang) * 6, Math.sin(ang) * 6) - 0.5) * 0.14;
+      const collar = Math.exp(-(((r - collarR) * 22) ** 2));
+      const furrow = r > 0.62 ? smooth(0.12, 0, Math.abs(Math.sin(r * 18 + warp * 5))) * smooth(0.62, 0.9, r) : 0;
+      const limbus = smooth(0.72, 1, r);
+      const amber = [0.52, 0.34, 0.16];
+      const honey = [0.62, 0.46, 0.24];
+      const teal = [0.16, 0.38, 0.4];
+      const blue = [0.1, 0.24, 0.36];
+      const deep = [0.04, 0.07, 0.1];
+      let col = amber.map((c, k) => lerp(c, honey[k], smooth(0, 0.2, r)));
+      col = col.map((c, k) => lerp(c, teal[k], smooth(0.12, 0.5, r)));
+      col = col.map((c, k) => lerp(c, blue[k], smooth(0.42, 0.82, r)));
+      const tone = 0.62 + fiber * 0.55;
+      col = col.map((c) => c * tone);
+      col = col.map((c, k) => c * lerp(1, [0.35, 0.42, 0.48][k], crypt * (1 - collar)));
+      col = col.map((c, k) => c + [0.28, 0.22, 0.12][k] * collar * (0.35 + fiber * 0.3));
+      col = col.map((c) => c * (1 - furrow * 0.45));
+      col = col.map((c, k) => lerp(c, deep[k], limbus * 0.82));
+      const height = Math.min(1, Math.max(0, 0.35 + fiber * 0.4 + collar * 0.25 - crypt * 0.45 - limbus * 0.2));
+      data[i] = Math.max(0, Math.min(255, col[0] * 255));
+      data[i + 1] = Math.max(0, Math.min(255, col[1] * 255));
+      data[i + 2] = Math.max(0, Math.min(255, col[2] * 255));
+      data[i + 3] = Math.max(0, Math.min(255, height * 255));
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const tex = new THREE3.CanvasTexture(canvas2);
+  tex.colorSpace = THREE3.SRGBColorSpace;
+  tex.anisotropy = 8;
+  tex.wrapS = THREE3.ClampToEdgeWrapping;
+  tex.wrapT = THREE3.ClampToEdgeWrapping;
+  return tex;
+}
+function tag(mesh, kind, order) {
+  mesh.userData.kind = kind;
+  mesh.userData.bloom = true;
+  mesh.userData.baseBloom = true;
+  mesh.renderOrder = order;
+  return mesh;
+}
+function buildEye() {
+  const kit = createEyeMaterials();
+  const gaze = new THREE3.Group();
+  gaze.name = "eye";
+  const layers = {};
+  const order = {
+    choroid: 1,
+    retina: 2,
+    vessels: 3,
+    vitreous: 4,
+    lens: 5,
+    iris: 6,
+    pupil: 7,
+    sclera: 8,
+    cornea: 9,
+    nerve: 8,
+    muscles: 8,
+    lids: 10
+  };
+  for (const name of Object.keys(order)) {
+    layers[name] = new THREE3.Group();
+    gaze.add(layers[name]);
+  }
+  const sclera = tag(
+    new THREE3.Mesh(shellGeometry(1, 0.62, Math.PI, 56, 80), kit.glass({ color: "#c8eeff", alpha: 0.2, fresnel: 4 })),
+    "sclera",
+    order.sclera
+  );
+  layers.sclera.add(sclera);
+  const choroid = tag(
+    new THREE3.Mesh(shellGeometry(0.955, 1.05, Math.PI, 36, 56), kit.glass({ color: "#1a1016", alpha: 0.05, fresnel: 1.4 })),
+    "choroid",
+    order.choroid
+  );
+  layers.choroid.add(choroid);
+  const retina = tag(new THREE3.Mesh(shellGeometry(0.9, 0.75, Math.PI, 48, 64), kit.retina), "retina", order.retina);
+  layers.retina.add(retina);
+  const vessels = tag(
+    new THREE3.Mesh(shellGeometry(0.912, 0.75, Math.PI, 48, 64), kit.vessels),
+    "vessels",
+    order.vessels
+  );
+  layers.vessels.add(vessels);
+  const corneaMat = new THREE3.MeshPhysicalMaterial({
+    color: new THREE3.Color("#eaf8ff"),
+    roughness: 0.04,
+    metalness: 0,
+    transmission: 1,
+    thickness: 0.35,
+    ior: 1.376,
+    clearcoat: 1,
+    clearcoatRoughness: 0.03,
+    transparent: true,
+    opacity: 1,
+    envMapIntensity: 0.18,
+    attenuationColor: new THREE3.Color("#d5f2ff"),
+    attenuationDistance: 1.4,
+    side: THREE3.FrontSide
+  });
+  corneaMat.userData.kind = "cornea";
+  const cornea = tag(new THREE3.Mesh(corneaGeometry(), corneaMat), "cornea", order.cornea);
+  const corneaWet = tag(new THREE3.Mesh(corneaGeometry(), kit.corneaWet), "cornea", order.cornea + 1);
+  corneaWet.scale.setScalar(1.004);
+  layers.cornea.add(cornea, corneaWet);
+  const irisMap = bakeIrisMap(2048);
+  kit.iris.uniforms.uIrisMap.value = irisMap;
+  const iris = tag(new THREE3.Mesh(irisGeometry(), kit.iris), "iris", order.iris);
+  iris.userData.bloom = false;
+  iris.userData.baseBloom = false;
+  layers.iris.add(iris);
+  const pupil = new THREE3.Mesh(new THREE3.CircleGeometry(1.35, 64), kit.pupil);
+  pupil.userData.kind = "pupil";
+  pupil.userData.bloom = false;
+  pupil.userData.baseBloom = false;
+  pupil.position.z = 0.5;
+  layers.pupil.add(pupil);
+  const lensMat = new THREE3.ShaderMaterial({
+    uniforms: {
+      uSolid: { value: 0 },
+      uOpacity: kit.shared.uOpacity,
+      uHighlight: { value: 0 }
+    },
+    transparent: true,
+    depthWrite: false,
+    side: THREE3.DoubleSide,
+    vertexShader: (
+      /* glsl */
+      `
+      varying vec3 vN; varying vec3 vW;
+      void main() {
+        vec4 w = modelMatrix * vec4(position, 1.0);
+        vW = w.xyz;
+        vN = normalize(mat3(modelMatrix) * normal);
+        gl_Position = projectionMatrix * viewMatrix * w;
+      }
+    `
+    ),
+    fragmentShader: (
+      /* glsl */
+      `
+      precision highp float;
+      uniform float uSolid; uniform float uOpacity; uniform float uHighlight;
+      varying vec3 vN; varying vec3 vW;
+      void main() {
+        float fres = pow(1.0 - abs(dot(normalize(vN), normalize(cameraPosition - vW))), 2.4);
+        vec3 col = mix(vec3(0.2, 0.26, 0.3), vec3(0.58, 0.66, 0.72), uSolid);
+        col += vec3(0.75, 0.9, 1.0) * fres * (0.05 + uHighlight * 0.15);
+        float alpha = mix(0.045 + fres * 0.02, 0.9, uSolid) * uOpacity;
+        gl_FragColor = vec4(col, alpha);
+      }
+    `
+    )
+  });
+  lensMat.userData.kind = "lens";
+  const lens = tag(new THREE3.Mesh(lensGeometry(), lensMat), "lens", order.lens);
+  lens.userData.bloom = false;
+  lens.userData.baseBloom = false;
+  layers.lens.add(lens);
+  const discTheta = 2.92;
+  const discPhi = 0.18;
+  const root = sph(0.92, discTheta, discPhi);
+  const out = root.clone().normalize();
+  const nervePts = [];
+  for (let i = 0; i <= 8; i += 1) {
+    const t = i / 8;
+    nervePts.push(root.clone().addScaledVector(out, t * 1.45).add(new THREE3.Vector3(t * 0.18, t * 0.08, -t * 0.15)));
+  }
+  const nerve = tag(new THREE3.Mesh(tube(nervePts, 0.055, 10), kit.glass({ color: "#e7d4c4", alpha: 0.32, fresnel: 2.2 })), "nerve", order.nerve);
+  nerve.userData.bloom = false;
+  nerve.userData.baseBloom = false;
+  layers.nerve.add(nerve);
+  const muscleMat = kit.glass({ color: "#e7c3cf", alpha: 0.22, fresnel: 2.3 });
+  [[0, 2.45, 0.9], [Math.PI / 2, 2.45, 0.9], [Math.PI, 2.45, 0.9], [-Math.PI / 2, 2.45, 0.9]].forEach(([phi, a, b]) => {
+    layers.muscles.add(tag(new THREE3.Mesh(muscleBand(phi, a, b, 0.055), muscleMat), "muscles", order.muscles));
+  });
+  layers.muscles.add(tag(new THREE3.Mesh(muscleBand(0.85, 2.2, 1.2, 0.035), muscleMat), "muscles", order.muscles));
+  layers.muscles.add(tag(new THREE3.Mesh(muscleBand(-1.05, 2.25, 1.25, 0.032), muscleMat), "muscles", order.muscles));
+  const floaterGeo = new THREE3.BufferGeometry();
+  const floaterPos = [];
+  for (let i = 0; i < 28; i += 1) {
+    const theta = 0.9 + Math.random() * 1.8;
+    const phi = Math.random() * Math.PI * 2;
+    const r = 0.25 + Math.random() * 0.5;
+    floaterPos.push(...sph(r, theta, phi).toArray());
+  }
+  floaterGeo.setAttribute("position", new THREE3.Float32BufferAttribute(floaterPos, 3));
+  const floaters = new THREE3.Points(
+    floaterGeo,
+    new THREE3.PointsMaterial({
+      color: 14150911,
+      size: 0.018,
+      transparent: true,
+      opacity: 0.35,
+      depthWrite: false,
+      blending: THREE3.AdditiveBlending,
+      sizeAttenuation: true
+    })
+  );
+  floaters.userData.kind = "vitreous";
+  floaters.userData.bloom = false;
+  layers.vitreous.add(floaters);
+  const lidMat = kit.glass({ color: "#f6e7ee", alpha: 0.4, fresnel: 2.1 });
+  const upper = tag(
+    new THREE3.Mesh(shellGeometry(1.04, 0.42, 1.25, 12, 24, Math.PI / 2 - 1.15, Math.PI / 2 + 1.15), lidMat),
+    "lids",
+    order.lids
+  );
+  const lower = tag(
+    new THREE3.Mesh(shellGeometry(1.04, 0.42, 1.15, 10, 24, -Math.PI / 2 - 1.05, -Math.PI / 2 + 1.05), lidMat),
+    "lids",
+    order.lids
+  );
+  upper.rotation.x = -0.42;
+  lower.rotation.x = 0.28;
+  layers.lids.add(upper, lower);
+  const labels2 = [
+    { name: "Cornea", layer: "cornea", anchor: new THREE3.Vector3(0.15, 0.42, 1.05), out: new THREE3.Vector3(0.2, 0.85, 0.4), distance: 0.55 },
+    { name: "Iris", layer: "iris", anchor: new THREE3.Vector3(0.28, 0.12, 0.64), out: new THREE3.Vector3(1, 0.25, 0.3), distance: 0.62 },
+    { name: "Pupil", layer: "pupil", anchor: new THREE3.Vector3(-0.02, 0.02, 0.62), out: new THREE3.Vector3(-0.7, 0.7, 0.3), distance: 0.58 },
+    { name: "Lens", layer: "lens", anchor: new THREE3.Vector3(0.08, -0.12, 0.48), out: new THREE3.Vector3(0.85, -0.35, 0.2), distance: 0.7 },
+    { name: "Sclera", layer: "sclera", anchor: new THREE3.Vector3(0.72, 0.35, 0.35), out: new THREE3.Vector3(0.7, 0.55, 0.2), distance: 0.48 },
+    { name: "Retina", layer: "retina", anchor: new THREE3.Vector3(-0.15, 0.15, -0.78), out: new THREE3.Vector3(-0.8, 0.4, -0.3), distance: 0.55 },
+    { name: "Blood vessels", layer: "vessels", anchor: new THREE3.Vector3(0.2, -0.05, -0.72), out: new THREE3.Vector3(0.75, -0.4, -0.2), distance: 0.58 },
+    { name: "Optic nerve", layer: "nerve", anchor: nervePts[5].clone(), out: new THREE3.Vector3(0.9, 0.15, -0.2), distance: 0.42 },
+    { name: "Muscle", layer: "muscles", anchor: sph(1.06, 1.5, Math.PI / 2), out: new THREE3.Vector3(0.2, 1, 0.1), distance: 0.42 },
+    { name: "Vitreous", layer: "vitreous", anchor: new THREE3.Vector3(-0.12, -0.18, 0.05), out: new THREE3.Vector3(-0.9, -0.3, 0.2), distance: 0.72 }
+  ];
+  return {
+    gaze,
+    layers,
+    labels: labels2,
+    materials: kit,
+    corneaMat,
+    pupil,
+    upperLid: upper,
+    lowerLid: lower,
+    floaters,
+    irisRadius: IRIS_R
+  };
+}
+
+// src/eye/face.js
+var VISION_ESM = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/+esm";
+var VISION_WASM = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/wasm";
+var FACE_MODEL = "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task";
+function cameraError(err) {
+  const name = err?.name || "";
+  if (name === "NotAllowedError" || name === "PermissionDeniedError") {
+    return new Error("Camera permission was denied. Allow the camera for this site, then tap Camera again.");
+  }
+  if (window.isSecureContext === false) {
+    return new Error("The camera needs a secure page. Open this site with https, not http.");
+  }
+  if (name === "NotFoundError" || name === "DevicesNotFoundError") {
+    return new Error("No camera was found on this device.");
+  }
+  if (name === "NotReadableError" || name === "TrackStartError") {
+    return new Error("The camera is in use by another app.");
+  }
+  if (name === "SecurityError" || !navigator.mediaDevices?.getUserMedia) {
+    return new Error("This browser blocked the camera. Use Chrome or Safari on https.");
+  }
+  return new Error("Could not start the camera. The studio view is still here.");
+}
+async function openStream() {
+  if (!navigator.mediaDevices?.getUserMedia) throw cameraError({ name: "SecurityError" });
+  try {
+    return await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } }
+    });
+  } catch (err) {
+    if (err?.name === "OverconstrainedError" || err?.name === "NotFoundError") {
+      try {
+        return await navigator.mediaDevices.getUserMedia({ audio: false, video: true });
+      } catch (err2) {
+        throw cameraError(err2);
+      }
+    }
+    throw cameraError(err);
+  }
+}
+async function createLandmarker() {
+  const { FaceLandmarker, FilesetResolver } = await import(
+    /* @vite-ignore */
+    VISION_ESM
+  );
+  const fileset = await FilesetResolver.forVisionTasks(VISION_WASM);
+  const options = {
+    runningMode: "VIDEO",
+    numFaces: 1,
+    minFaceDetectionConfidence: 0.5,
+    minFacePresenceConfidence: 0.5,
+    minTrackingConfidence: 0.5
+  };
+  try {
+    return await FaceLandmarker.createFromOptions(fileset, {
+      ...options,
+      baseOptions: { modelAssetPath: FACE_MODEL, delegate: "GPU" }
+    });
+  } catch {
+    return await FaceLandmarker.createFromOptions(fileset, {
+      ...options,
+      baseOptions: { modelAssetPath: FACE_MODEL, delegate: "CPU" }
+    });
+  }
+}
+function createFaceController() {
+  const video = document.createElement("video");
+  video.playsInline = true;
+  video.muted = true;
+  video.autoplay = true;
+  video.setAttribute("playsinline", "");
+  video.style.cssText = "position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;left:0;top:0";
+  document.body.appendChild(video);
+  let stream = null;
+  let landmarker = null;
+  let landmarkerPromise = null;
+  let active = false;
+  let tracking = false;
+  let lastVideoTime = -1;
+  let lastTs = -1;
+  function nextTimestamp() {
+    let ts = Math.round(performance.now());
+    if (ts <= lastTs) ts = lastTs + 1;
+    lastTs = ts;
+    return ts;
+  }
+  async function ensureModel() {
+    if (landmarker) return landmarker;
+    if (!landmarkerPromise) {
+      landmarkerPromise = createLandmarker().catch((err) => {
+        landmarkerPromise = null;
+        throw err;
+      }).then((marker) => {
+        landmarker = marker;
+        return marker;
+      });
+    }
+    return landmarkerPromise;
+  }
+  async function start() {
+    if (active) return { tracking };
+    const cam = openStream();
+    const model = ensureModel().catch((err) => err);
+    const opened = await cam;
+    stream = opened;
+    video.srcObject = stream;
+    await video.play();
+    active = true;
+    const modelResult = await model;
+    tracking = Boolean(landmarker) && !(modelResult instanceof Error);
+    return { tracking, modelError: modelResult instanceof Error ? modelResult : null };
+  }
+  function stop() {
+    active = false;
+    tracking = false;
+    lastVideoTime = -1;
+    if (stream) {
+      for (const track of stream.getTracks()) track.stop();
+      stream = null;
+    }
+    video.srcObject = null;
+  }
+  function sample() {
+    if (!active || !landmarker || video.readyState < 2 || !video.videoWidth) return null;
+    if (video.currentTime === lastVideoTime) return null;
+    lastVideoTime = video.currentTime;
+    try {
+      const result = landmarker.detectForVideo(video, nextTimestamp());
+      const face2 = result?.faceLandmarks?.[0];
+      if (!face2 || face2.length < 200) return { point: null, width: video.videoWidth, height: video.videoHeight };
+      const iris = face2.length > 472 ? face2[468] : null;
+      const left = face2[33];
+      const right = face2[263];
+      const nose = face2[1];
+      const source = iris || {
+        x: (left.x + right.x + nose.x) / 3,
+        y: (left.y + right.y + nose.y) / 3,
+        z: nose.z
+      };
+      return {
+        point: { x: source.x, y: source.y, z: source.z || 0 },
+        width: video.videoWidth,
+        height: video.videoHeight
+      };
+    } catch {
+      return null;
+    }
+  }
+  return {
+    video,
+    start,
+    stop,
+    sample,
+    get active() {
+      return active;
+    },
+    get tracking() {
+      return tracking && active;
+    }
+  };
+}
+
+// src/eye/main.js
+var params = new URLSearchParams(location.search);
+var reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+var SHOTS = {
+  threeq: { pos: [5.6, 1.05, 3.1], target: [0, 0, -0.35] },
+  close: { pos: [0.42, 0.18, 2.35], target: [0, 0.02, 0.5] },
+  side: { pos: [5.2, 0.4, 1.1], target: [0, 0, -0.2] }
+};
+var canvas = document.getElementById("view");
+var renderer = new THREE4.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: "high-performance" });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+renderer.setClearColor(329483, 1);
+renderer.outputColorSpace = THREE4.SRGBColorSpace;
+renderer.toneMapping = THREE4.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+var scene = new THREE4.Scene();
+scene.environmentIntensity = 0.62;
+var pmrem = new THREE4.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+pmrem.dispose();
+var camera = new THREE4.PerspectiveCamera(26, 1, 0.05, 40);
+camera.position.set(0.02, 0.05, 7.05);
+var controls = new OrbitControls(camera, canvas);
+controls.target.set(0, 0, 0);
+controls.enableDamping = true;
+controls.dampingFactor = 0.06;
+controls.autoRotate = false;
+controls.autoRotateSpeed = 0.6;
+controls.minDistance = 1.05;
+controls.maxDistance = 8;
+controls.update();
+var eye = buildEye();
+scene.add(eye.gaze);
+var backdrop = new THREE4.Mesh(
+  new THREE4.PlaneGeometry(1, 1),
+  new THREE4.ShaderMaterial({
+    depthWrite: true,
+    uniforms: {
+      uResolution: { value: new THREE4.Vector2(1, 1) },
+      uUseVideo: { value: 0 },
+      uMap: { value: null },
+      uCover: { value: new THREE4.Vector2(1, 1) }
+    },
+    vertexShader: `void main(){ gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+    fragmentShader: (
+      /* glsl */
+      `
+      precision highp float;
+      uniform vec2 uResolution; uniform float uUseVideo; uniform sampler2D uMap; uniform vec2 uCover;
+      void main() {
+        vec2 screenUv = gl_FragCoord.xy / uResolution;
+        if (uUseVideo > 0.5) {
+          vec2 uv = vec2(1.0 - screenUv.x, screenUv.y);
+          uv = (uv - 0.5) * uCover + 0.5;
+          gl_FragColor = vec4(texture2D(uMap, uv).rgb, 1.0);
+        } else {
+          vec2 p = screenUv * 2.0 - 1.0;
+          p.x *= uResolution.x / max(uResolution.y, 1.0);
+          float d = length(p - vec2(0.05, 0.08));
+          vec3 col = mix(vec3(0.07, 0.11, 0.16), vec3(0.012, 0.016, 0.022), smoothstep(0.0, 1.15, d));
+          gl_FragColor = vec4(col, 1.0);
+        }
+      }
+    `
+    )
+  })
+);
+backdrop.userData.bloom = false;
+backdrop.frustumCulled = false;
+backdrop.renderOrder = -10;
+backdrop.position.set(0, 0, -18);
+camera.add(backdrop);
+scene.add(camera);
+var face = createFaceController();
+var videoTexture = new THREE4.VideoTexture(face.video);
+videoTexture.colorSpace = THREE4.SRGBColorSpace;
+videoTexture.minFilter = THREE4.LinearFilter;
+videoTexture.magFilter = THREE4.LinearFilter;
+videoTexture.generateMipmaps = false;
+backdrop.material.uniforms.uMap.value = videoTexture;
+var labels = createLabelLayer(eye.gaze, eye.labels, camera);
+var state = {
+  webcam: false,
+  labels: params.get("labels") !== "0",
+  gaze: params.get("gaze") !== "0",
+  blinks: false,
+  glow: 0.55,
+  opacity: 1,
+  hue: 0,
+  pupil: 0.32,
+  react: 0.6,
+  autoRotate: false
+};
+var layerOn = {};
+document.querySelectorAll("[data-layer]").forEach((input) => {
+  layerOn[input.dataset.layer] = input.checked;
+  if (eye.layers[input.dataset.layer]) eye.layers[input.dataset.layer].visible = input.checked;
+  input.addEventListener("change", () => {
+    layerOn[input.dataset.layer] = input.checked;
+    eye.layers[input.dataset.layer].visible = input.checked;
+  });
+});
+function materialsIn(group) {
+  const found = [];
+  group.traverse((obj) => {
+    if (obj.material && !found.includes(obj.material)) found.push(obj.material);
+  });
+  return found;
+}
+var PART_MATS = {
+  cornea: [eye.corneaMat, ...materialsIn(eye.layers.cornea).filter((m) => m !== eye.corneaMat)],
+  iris: [eye.materials.iris],
+  pupil: materialsIn(eye.layers.pupil),
+  lens: materialsIn(eye.layers.lens),
+  sclera: materialsIn(eye.layers.sclera),
+  choroid: materialsIn(eye.layers.choroid),
+  retina: [eye.materials.retina],
+  vessels: [eye.materials.vessels],
+  nerve: materialsIn(eye.layers.nerve),
+  muscles: materialsIn(eye.layers.muscles),
+  vitreous: [],
+  lids: materialsIn(eye.layers.lids)
+};
+var PART_IDS = Object.keys(PART_MATS);
+var solidity = Object.fromEntries(PART_IDS.map((id) => [id, 0]));
+var selected = /* @__PURE__ */ new Set();
+var hoveredPart = null;
+function solidWord(value) {
+  if (value <= 5e-3) return "Glass";
+  if (value >= 0.995) return "Solid";
+  return value.toFixed(2);
+}
+function applyPartMaterial(part) {
+  const value = solidity[part];
+  const full = value >= 0.985;
+  const highlight = selected.has(part) ? 1 : hoveredPart === part ? 0.6 : 0;
+  for (const material of PART_MATS[part]) {
+    if (material.uniforms?.uSolid) material.uniforms.uSolid.value = value;
+    eye.layers[part]?.traverse((obj) => {
+      if (!obj.isMesh || obj.userData.baseBloom === void 0) return;
+      obj.userData.bloom = obj.userData.baseBloom && value < 0.82;
+    });
+    if (material.uniforms?.uHighlight) material.uniforms.uHighlight.value = highlight;
+    if (material.userData.kind === "cornea") {
+      material.transmission = 1 - value;
+      material.opacity = 1;
+      material.transparent = !full;
+      material.depthWrite = full;
+      material.emissive = new THREE4.Color("#9ad7ff");
+      material.emissiveIntensity = highlight * 0.25;
+      continue;
+    }
+    if (material.userData.kind === "iris" || material.userData.kind === "retina") continue;
+    if (!material.userData.baseBlending && material.userData.baseBlending !== 0) continue;
+    const opaque = full && material.userData.kind !== "vessels";
+    const blending = material.userData.kind === "glass" && material.userData.baseBlending !== THREE4.NormalBlending && !full ? material.userData.baseBlending : material.userData.kind === "vessels" && !full ? material.userData.baseBlending : full ? THREE4.NormalBlending : material.userData.baseBlending;
+    const sig = `${opaque ? 0 : 1}|${opaque ? 1 : 0}|${blending}`;
+    if (material.userData.flagSig !== sig) {
+      material.transparent = !opaque;
+      material.depthWrite = opaque;
+      material.blending = blending;
+      material.needsUpdate = true;
+      material.userData.flagSig = sig;
+    }
+  }
+}
+function refreshSolidity() {
+  for (const part of PART_IDS) applyPartMaterial(part);
+}
+function syncSolidUi() {
+  const names = {
+    cornea: "Cornea",
+    iris: "Iris",
+    pupil: "Pupil",
+    lens: "Lens",
+    sclera: "Sclera",
+    choroid: "Choroid",
+    retina: "Retina",
+    vessels: "Blood vessels",
+    nerve: "Optic nerve",
+    muscles: "Muscles",
+    vitreous: "Vitreous",
+    lids: "Lids"
+  };
+  document.querySelectorAll("[data-part]").forEach((row) => {
+    row.classList.toggle("is-selected", selected.has(row.dataset.part));
+    row.classList.toggle("is-hot", hoveredPart === row.dataset.part && !selected.has(row.dataset.part));
+  });
+  const note = document.getElementById("solid-target");
+  const slider = document.getElementById("solidity");
+  const readout = document.getElementById("solidity-val");
+  const chosen = [...selected];
+  if (!chosen.length) {
+    note.textContent = "Click a part, or its name";
+    slider.disabled = true;
+    slider.value = "0";
+    readout.textContent = "Glass";
+  } else {
+    note.textContent = chosen.map((id) => names[id]).join(", ");
+    slider.disabled = false;
+    const values = chosen.map((id) => solidity[id]);
+    const same = values.every((v) => Math.abs(v - values[0]) < 1e-3);
+    const shown = same ? values[0] : values.reduce((a, b) => a + b, 0) / values.length;
+    slider.value = String(shown);
+    readout.textContent = same ? solidWord(shown) : "Mixed";
+  }
+  const allValues = PART_IDS.map((id) => solidity[id]);
+  const globalSame = allValues.every((v) => Math.abs(v - allValues[0]) < 1e-3);
+  const globalSlider = document.getElementById("solidity-all");
+  const globalRead = document.getElementById("solidity-all-val");
+  if (globalSame) {
+    globalSlider.value = String(allValues[0]);
+    globalRead.textContent = solidWord(allValues[0]);
+  } else globalRead.textContent = "Mixed";
+}
+function togglePart(part) {
+  if (!PART_MATS[part]) return;
+  if (selected.has(part)) selected.delete(part);
+  else selected.add(part);
+  refreshSolidity();
+  syncSolidUi();
+}
+function setSolidity(parts, value) {
+  const next = Math.min(1, Math.max(0, value));
+  for (const part of parts) solidity[part] = next;
+  refreshSolidity();
+  syncSolidUi();
+}
+var bloomPass;
+var bloomComposer;
+var finalComposer;
+var mixPass;
+var usePost = true;
+try {
+  const size = new THREE4.Vector2(window.innerWidth, window.innerHeight);
+  bloomPass = new UnrealBloomPass(size, 0.7, 0.5, 0.22);
+  bloomComposer = new EffectComposer(renderer);
+  bloomComposer.renderToScreen = false;
+  bloomComposer.addPass(new RenderPass(scene, camera));
+  bloomComposer.addPass(bloomPass);
+  mixPass = new ShaderPass(new THREE4.ShaderMaterial({
+    uniforms: { baseTexture: { value: null }, bloomTexture: { value: null } },
+    vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+    fragmentShader: `uniform sampler2D baseTexture; uniform sampler2D bloomTexture; varying vec2 vUv;
+      void main(){ vec4 b = texture2D(baseTexture, vUv); vec4 g = texture2D(bloomTexture, vUv); gl_FragColor = vec4(b.rgb + g.rgb, 1.0); }`
+  }), "baseTexture");
+  finalComposer = new EffectComposer(renderer);
+  finalComposer.addPass(new RenderPass(scene, camera));
+  finalComposer.addPass(mixPass);
+  finalComposer.addPass(new OutputPass());
+} catch (err) {
+  console.warn(err);
+  usePost = false;
+}
+var darkMaterial = new THREE4.MeshBasicMaterial({ color: 0 });
+var savedMaterials = [];
+function darken(obj) {
+  if (!obj.isMesh && !obj.isPoints) return;
+  if (obj.userData.bloom) return;
+  savedMaterials.push([obj, obj.material]);
+  obj.material = darkMaterial;
+}
+function restore() {
+  for (const [obj, material] of savedMaterials) obj.material = material;
+  savedMaterials.length = 0;
+}
+var raycaster = new THREE4.Raycaster();
+var pointer = new THREE4.Vector2();
+var pointerDown = null;
+var pointerDragged = false;
+var cursor = { x: 0, y: 0, active: false };
+var saccade = { x: 0, y: 0, until: 0, next: 1.2 };
+var blink = { t: 0, next: 3.5, closing: false };
+function partFromHit(hit) {
+  let node = hit.object;
+  while (node) {
+    if (PART_MATS[node.userData?.kind]) return node.userData.kind;
+    node = node.parent;
+  }
+  return null;
+}
+function pickPart(event) {
+  const rect = canvas.getBoundingClientRect();
+  pointer.x = (event.clientX - rect.left) / rect.width * 2 - 1;
+  pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+  raycaster.setFromCamera(pointer, camera);
+  const hits = raycaster.intersectObject(eye.gaze, true);
+  for (const hit of hits) {
+    const part = partFromHit(hit);
+    if (part && layerOn[part] !== false) return part;
+  }
+  return null;
+}
+var clock = new THREE4.Clock();
+var lookTarget = new THREE4.Vector2();
+var drawingSize = new THREE4.Vector2();
+function fitBackdrop() {
+  const dist = 18;
+  const height = 2 * Math.tan(THREE4.MathUtils.degToRad(camera.fov * 0.5)) * dist;
+  const width = height * camera.aspect;
+  backdrop.scale.set(width * 1.08, height * 1.08, 1);
+  const viewAspect = window.innerWidth / Math.max(window.innerHeight, 1);
+  const vidAspect = face.video.videoWidth ? face.video.videoWidth / face.video.videoHeight : 16 / 9;
+  const cover = backdrop.material.uniforms.uCover.value;
+  if (viewAspect > vidAspect) cover.set(1, vidAspect / viewAspect);
+  else cover.set(viewAspect / vidAspect, 1);
+  renderer.getDrawingBufferSize(drawingSize);
+  backdrop.material.uniforms.uResolution.value.copy(drawingSize);
+}
+function resize() {
+  camera.aspect = window.innerWidth / Math.max(window.innerHeight, 1);
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  bloomComposer?.setSize(window.innerWidth, window.innerHeight);
+  finalComposer?.setSize(window.innerWidth, window.innerHeight);
+  fitBackdrop();
+}
+function applyLook() {
+  eye.materials.shared.uGlow.value = 0.75 + state.glow * 0.4;
+  eye.materials.shared.uOpacity.value = state.opacity;
+  eye.materials.shared.uHue.value = THREE4.MathUtils.degToRad(state.hue);
+  if (bloomPass) bloomPass.strength = 0.28 + state.glow * 0.35;
+}
+function showToast(message, ms) {
+  const toast = document.getElementById("toast");
+  toast.textContent = message;
+  toast.classList.add("is-on");
+  clearTimeout(showToast.timer);
+  showToast.timer = setTimeout(() => toast.classList.remove("is-on"), ms == null ? 4600 : ms);
+}
+function setStatus(text) {
+  document.getElementById("fit-status").textContent = text;
+}
+function bindUi() {
+  document.querySelectorAll(".tab").forEach((tab) => {
+    tab.addEventListener("click", () => {
+      document.querySelectorAll(".tab").forEach((el) => {
+        const on = el === tab;
+        el.classList.toggle("is-on", on);
+        el.setAttribute("aria-selected", on ? "true" : "false");
+      });
+      document.querySelectorAll(".tab-page").forEach((page) => page.classList.toggle("is-on", page.id === `page-${tab.dataset.tab}`));
+    });
+  });
+  const bindRange = (id, format, apply) => {
+    const input = document.getElementById(id);
+    const val = document.getElementById(`${id}-val`);
+    const sync = () => {
+      const value = Number(input.value);
+      if (val) val.textContent = format(value);
+      apply(value);
+    };
+    input.addEventListener("input", sync);
+    sync();
+  };
+  bindRange("glow", (v) => v.toFixed(2), (v) => {
+    state.glow = v;
+    applyLook();
+  });
+  bindRange("opacity", (v) => v.toFixed(2), (v) => {
+    state.opacity = v;
+    applyLook();
+  });
+  bindRange("hue", (v) => `${v > 0 ? "+" : ""}${v}\xB0`, (v) => {
+    state.hue = v;
+    applyLook();
+  });
+  bindRange("pupil", (v) => v.toFixed(2), (v) => {
+    state.pupil = v;
+  });
+  bindRange("react", (v) => v.toFixed(2), (v) => {
+    state.react = v;
+  });
+  document.getElementById("labels-toggle").addEventListener("change", (event) => {
+    state.labels = event.target.checked;
+    labels.setEnabled(state.labels);
+  });
+  labels.setEnabled(state.labels);
+  document.getElementById("gaze-toggle").addEventListener("change", (event) => {
+    state.gaze = event.target.checked;
+  });
+  document.getElementById("blink-toggle").checked = state.blinks;
+  document.getElementById("blink-toggle").addEventListener("change", (event) => {
+    state.blinks = event.target.checked;
+  });
+  const spin = document.getElementById("spin-toggle");
+  spin.addEventListener("change", () => {
+    state.autoRotate = spin.checked;
+    if (!state.webcam) controls.autoRotate = spin.checked;
+  });
+  document.querySelectorAll("[data-select]").forEach((button) => {
+    button.addEventListener("click", () => togglePart(button.dataset.select));
+  });
+  document.getElementById("select-all").addEventListener("click", () => {
+    const every = PART_IDS.every((id) => selected.has(id));
+    selected.clear();
+    if (!every) PART_IDS.forEach((id) => selected.add(id));
+    refreshSolidity();
+    syncSolidUi();
+  });
+  document.getElementById("solidity").addEventListener("input", (event) => {
+    if (selected.size) setSolidity([...selected], Number(event.target.value));
+  });
+  document.getElementById("solidity-all").addEventListener("input", (event) => setSolidity(PART_IDS, Number(event.target.value)));
+  document.getElementById("reset-glass").addEventListener("click", () => {
+    for (const id of PART_IDS) solidity[id] = 0;
+    selected.clear();
+    hoveredPart = null;
+    refreshSolidity();
+    syncSolidUi();
+  });
+  const camBtn = document.getElementById("cam-btn");
+  const camLabel = document.getElementById("cam-label");
+  const savedPos = new THREE4.Vector3();
+  const savedTarget = new THREE4.Vector3();
+  camBtn.addEventListener("click", async () => {
+    if (camBtn.disabled) return;
+    if (state.webcam) {
+      face.stop();
+      state.webcam = false;
+      backdrop.material.uniforms.uUseVideo.value = 0;
+      controls.enabled = true;
+      camera.position.copy(savedPos);
+      controls.target.copy(savedTarget);
+      controls.update();
+      camBtn.setAttribute("aria-pressed", "false");
+      camLabel.textContent = "Camera";
+      setStatus("Camera off");
+      return;
+    }
+    camBtn.disabled = true;
+    camLabel.textContent = "Starting";
+    try {
+      const result = await face.start();
+      savedPos.copy(camera.position);
+      savedTarget.copy(controls.target);
+      state.webcam = true;
+      controls.enabled = false;
+      controls.autoRotate = false;
+      camera.position.set(0, 0.05, 3.2);
+      controls.target.set(0, 0, 0);
+      camera.lookAt(controls.target);
+      backdrop.material.uniforms.uUseVideo.value = 1;
+      fitBackdrop();
+      camBtn.setAttribute("aria-pressed", "true");
+      camLabel.textContent = "Camera on";
+      setStatus(result.tracking ? "Show your face" : "Camera on \xB7 tracking unavailable");
+      if (!result.tracking) showToast("The camera is on, but face tracking did not load.");
+    } catch (err) {
+      face.stop();
+      state.webcam = false;
+      backdrop.material.uniforms.uUseVideo.value = 0;
+      camBtn.setAttribute("aria-pressed", "false");
+      camLabel.textContent = "Camera";
+      const message = err && err.message ? err.message : "Could not start the camera.";
+      setStatus(message);
+      showToast(message, 14000);
+    } finally {
+      camBtn.disabled = false;
+    }
+  });
+  window.addEventListener("pointermove", (event) => {
+    const rect = canvas.getBoundingClientRect();
+    cursor.x = (event.clientX - rect.left) / rect.width * 2 - 1;
+    cursor.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+    cursor.active = true;
+    if (pointerDown) {
+      const dx = event.clientX - pointerDown.x;
+      const dy = event.clientY - pointerDown.y;
+      if (dx * dx + dy * dy > 25) pointerDragged = true;
+    }
+    if (event.target !== canvas) {
+      if (hoveredPart) {
+        hoveredPart = null;
+        refreshSolidity();
+        syncSolidUi();
+        canvas.style.cursor = "";
+      }
+      return;
+    }
+    if (pointerDown) return;
+    const part = pickPart(event);
+    if (part !== hoveredPart) {
+      hoveredPart = part;
+      refreshSolidity();
+      syncSolidUi();
+      canvas.style.cursor = part ? "pointer" : "";
+    }
+  });
+  canvas.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0) return;
+    pointerDown = { x: event.clientX, y: event.clientY };
+    pointerDragged = false;
+  });
+  window.addEventListener("pointerup", (event) => {
+    if (!pointerDown || event.button !== 0) return;
+    const dragged = pointerDragged;
+    pointerDown = null;
+    if (!dragged && event.target === canvas) {
+      const part = pickPart(event);
+      if (part) togglePart(part);
+    }
+  });
+  bindPanel();
+}
+function facePointToNdc(point) {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  const cover = backdrop.material.uniforms.uCover.value;
+  const texU = point.x;
+  const texV = 1 - point.y;
+  const mirroredX = (texU - 0.5) / cover.x + 0.5;
+  const mirroredY = (texV - 0.5) / cover.y + 0.5;
+  const x = (1 - mirroredX) * 2 - 1;
+  const y = mirroredY * 2 - 1;
+  return { x, y };
+}
+function updateEye(time, dt) {
+  let aimX = 0;
+  let aimY = 0;
+  if (state.webcam && face.tracking) {
+    const sample = face.sample();
+    if (sample?.point) {
+      const ndc = facePointToNdc(sample.point);
+      aimX = ndc.x;
+      aimY = ndc.y;
+    }
+  } else if (state.gaze && cursor.active) {
+    aimX = cursor.x;
+    aimY = cursor.y;
+  }
+  if (time > saccade.next && !reduceMotion) {
+    saccade.x = (Math.random() - 0.5) * 0.05;
+    saccade.y = (Math.random() - 0.5) * 0.035;
+    saccade.until = time + 0.08;
+    saccade.next = time + 0.7 + Math.random() * 1.6;
+  }
+  const jx = time < saccade.until ? saccade.x : 0;
+  const jy = time < saccade.until ? saccade.y : 0;
+  lookTarget.x = THREE4.MathUtils.clamp(aimX * 0.42 + jx, -0.55, 0.55);
+  lookTarget.y = THREE4.MathUtils.clamp(aimY * 0.32 + jy, -0.38, 0.38);
+  const k = 1 - Math.exp(-7 * dt);
+  eye.gaze.rotation.y = THREE4.MathUtils.damp(eye.gaze.rotation.y, lookTarget.x, 8, dt);
+  eye.gaze.rotation.x = THREE4.MathUtils.damp(eye.gaze.rotation.x, -lookTarget.y, 8, dt);
+  const dist = Math.hypot(aimX, aimY);
+  const breathe = Math.sin(time * 1.3) * 0.012;
+  const pupil = THREE4.MathUtils.clamp(state.pupil + breathe + state.react * (dist - 0.35) * 0.18, 0.1, 0.58);
+  eye.materials.iris.uniforms.uPupil.value = pupil;
+  const aperture = pupil * eye.irisRadius;
+  eye.pupil.scale.set(aperture, aperture, 1);
+  if (state.blinks && !reduceMotion) {
+    if (time > blink.next) {
+      blink.closing = true;
+      blink.t = 0;
+      blink.next = time + 3.2 + Math.random() * 3.5;
+    }
+    if (blink.closing) {
+      blink.t += dt * 7;
+      const phase = blink.t < 1 ? blink.t : Math.max(0, 2 - blink.t);
+      const shut = Math.sin(Math.min(phase, 1) * Math.PI);
+      eye.upperLid.rotation.x = -0.42 + shut * 0.55;
+      eye.lowerLid.rotation.x = 0.28 - shut * 0.22;
+      if (blink.t > 2) blink.closing = false;
+    }
+  }
+  const drift = eye.floaters.geometry.getAttribute("position");
+  for (let i = 0; i < drift.count; i += 1) {
+    drift.setY(i, drift.getY(i) + Math.sin(time * 0.4 + i) * 15e-5);
+  }
+  drift.needsUpdate = true;
+  eye.materials.shared.uTime.value = time;
+}
+function renderFrame() {
+  if (!usePost) {
+    renderer.render(scene, camera);
+    return;
+  }
+  try {
+    scene.traverse(darken);
+    bloomComposer.render();
+    restore();
+    const bloomTex = bloomPass.renderTargetsHorizontal?.[0]?.texture;
+    if (bloomTex) mixPass.uniforms.bloomTexture.value = bloomTex;
+    finalComposer.render();
+  } catch (err) {
+    console.warn(err);
+    restore();
+    usePost = false;
+    renderer.render(scene, camera);
+  }
+}
+function frame() {
+  requestAnimationFrame(frame);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  const time = clock.elapsedTime + (Number(params.get("t")) || 0);
+  if (!state.webcam) controls.update();
+  updateEye(time, dt);
+  labels.update((name) => layerOn[name] !== false);
+  renderFrame();
+  if (!frame.booted) {
+    frame.booted = true;
+    requestAnimationFrame(() => {
+      document.getElementById("boot")?.classList.add("is-done");
+    });
+  }
+}
+if (params.has("spin")) {
+  controls.autoRotate = true;
+  controls.autoRotateSpeed = Number(params.get("spin")) || 0.8;
+  state.autoRotate = true;
+  document.getElementById("spin-toggle").checked = true;
+}
+var shot = SHOTS[params.get("shot")];
+if (shot) {
+  camera.position.set(...shot.pos);
+  controls.target.set(...shot.target);
+  controls.update();
+}
+if (params.get("ui") === "0") document.body.classList.add("hide-ui");
+if (params.get("blinks") === "1") state.blinks = true;
+applyLook();
+bindUi();
+if (params.get("solidall") === "1") setSolidity(PART_IDS, 1);
+var solidList = params.get("solid");
+if (solidList) {
+  solidList.split(",").forEach((id) => {
+    if (PART_MATS[id]) {
+      solidity[id] = 1;
+      selected.add(id);
+    }
+  });
+  refreshSolidity();
+  syncSolidUi();
+}
+var selectList = params.get("select");
+if (selectList) {
+  selectList.split(",").forEach((id) => {
+    if (PART_MATS[id]) selected.add(id);
+  });
+  refreshSolidity();
+  syncSolidUi();
+}
+resize();
+window.addEventListener("resize", resize);
+frame();
+
+</script>
+</body>
+</html>

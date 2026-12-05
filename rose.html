@@ -1,0 +1,2988 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="dark" />
+  <meta name="theme-color" content="#05070b" />
+  <title>Rosa — X-Ray Hologram</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='6' fill='none' stroke='%23d7f4ff' stroke-width='1.4'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500&display=swap" rel="stylesheet" />
+  <style>
+:root {
+  color-scheme: dark;
+  --ice: #d7f4ff;
+  --line: rgba(188, 220, 245, 0.22);
+  --text: rgba(238, 247, 255, 0.94);
+  --muted: rgba(214, 230, 242, 0.62);
+  --panel: rgba(10, 14, 20, 0.62);
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #05070b;
+  color: var(--text);
+  font-family: "Outfit", "Avenir Next", "Segoe UI", sans-serif;
+  user-select: none;
+}
+
+canvas#view {
+  position: fixed;
+  inset: 0;
+  display: block;
+  z-index: 1;
+  cursor: grab;
+}
+
+canvas#view:active { cursor: grabbing; }
+
+.vignette {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background: radial-gradient(ellipse at 50% 45%, transparent 46%, rgba(0, 0, 0, 0.42) 100%);
+}
+
+#leaders, #labels {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+  z-index: 3;
+}
+
+.callout {
+  position: absolute;
+  left: 0;
+  top: 0;
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0.04em;
+  color: white;
+  white-space: nowrap;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85), 0 0 12px rgba(0, 0, 0, 0.45);
+}
+
+.topbar {
+  position: fixed;
+  top: calc(22px + env(safe-area-inset-top, 0px));
+  left: calc(24px + env(safe-area-inset-left, 0px));
+  right: calc(24px + env(safe-area-inset-right, 0px));
+  z-index: 5;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  pointer-events: none;
+}
+
+.topbar > * { pointer-events: auto; }
+
+.brand { display: flex; flex-direction: column; gap: 3px; }
+
+.brand-mark {
+  font-size: 18px;
+  font-weight: 500;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+
+.brand-sub {
+  font-size: 10px;
+  letter-spacing: 0.26em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.cam-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 14px 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: rgba(8, 12, 18, 0.55);
+  color: var(--text);
+  backdrop-filter: blur(14px);
+  font: 500 11px/1 "Outfit", sans-serif;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  cursor: pointer;
+  flex-shrink: 0;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.cam-btn:hover { border-color: rgba(210, 236, 255, 0.45); }
+
+.cam-btn[aria-pressed="true"] {
+  background: rgba(150, 214, 255, 0.16);
+  border-color: rgba(186, 236, 255, 0.75);
+  box-shadow: 0 0 22px rgba(120, 200, 255, 0.22);
+}
+
+.cam-btn:disabled { opacity: 0.6; cursor: progress; }
+
+.cam-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.75);
+}
+
+.cam-btn[aria-pressed="true"] .cam-dot {
+  background: #baf6ff;
+  box-shadow: 0 0 8px #baf6ff;
+}
+
+.top-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.panel-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: rgba(8, 12, 18, 0.42);
+  color: var(--text);
+  backdrop-filter: blur(14px);
+  font: 500 11px/1 "Outfit", sans-serif;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  cursor: pointer;
+  flex-shrink: 0;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.panel-toggle:hover { border-color: rgba(210, 236, 255, 0.45); }
+
+.panel-toggle[aria-expanded="true"] {
+  background: rgba(150, 214, 255, 0.16);
+  border-color: rgba(186, 236, 255, 0.75);
+}
+
+.panel {
+  position: fixed;
+  top: calc(74px + env(safe-area-inset-top, 0px));
+  right: calc(22px + env(safe-area-inset-right, 0px));
+  z-index: 5;
+  width: min(300px, calc(100vw - 32px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)));
+  max-height: calc(100vh - 108px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  max-height: calc(100dvh - 108px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  overflow: auto;
+  padding: 12px 12px 14px;
+  border-radius: 18px;
+  background: linear-gradient(180deg, rgba(18, 24, 34, 0.72), var(--panel));
+  border: 1px solid var(--line);
+  box-shadow: 0 16px 50px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  backdrop-filter: blur(18px) saturate(1.25);
+}
+
+.panel::-webkit-scrollbar { width: 8px; }
+.panel::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.16); border-radius: 99px; }
+
+.tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.15fr;
+  gap: 4px;
+  padding: 3px;
+  margin-bottom: 8px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.tab {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: 500 12px/1 "Outfit", sans-serif;
+  letter-spacing: 0.04em;
+  padding: 8px 4px;
+  border-radius: 9px;
+  cursor: pointer;
+}
+
+.tab.is-on {
+  color: #061018;
+  background: rgba(226, 244, 255, 0.92);
+}
+
+.tab-page { display: none; padding: 6px 4px 2px; }
+.tab-page.is-on { display: block; }
+
+.layer, .check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 2px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.045);
+  font-size: 13.5px;
+}
+
+.check { border-bottom: 0; margin-top: 6px; }
+
+.layer span:nth-child(2), .check span, .part-name { flex: 1; }
+
+.part-name {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  padding: 0;
+  cursor: pointer;
+}
+
+.layer.is-selected {
+  background: rgba(186, 230, 255, 0.16);
+  box-shadow: inset 3px 0 0 #d7f6ff;
+}
+
+.layer.is-selected .part-name { color: white; }
+
+.layer.is-hot .part-name { color: white; }
+
+.swatch {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  box-shadow: 0 0 8px var(--swatch, #9adfff);
+  background: var(--swatch, #9adfff);
+  flex: none;
+}
+
+input[type="checkbox"] {
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  border-radius: 5px;
+  border: 1px solid rgba(190, 220, 245, 0.45);
+  background: rgba(255, 255, 255, 0.03);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex: none;
+}
+
+input[type="checkbox"]:checked {
+  background: rgba(166, 226, 255, 0.92);
+  border-color: transparent;
+}
+
+input[type="checkbox"]:checked::after {
+  content: "";
+  width: 8px;
+  height: 4px;
+  border-left: 1.6px solid #07202c;
+  border-bottom: 1.6px solid #07202c;
+  transform: rotate(-45deg) translate(0, -1px);
+}
+
+.slider {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 12px;
+  margin: 11px 0 4px;
+}
+
+.slider label { font-size: 12.5px; color: rgba(236, 246, 255, 0.86); }
+.slider .val {
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+input[type="range"] {
+  grid-column: 1 / -1;
+  appearance: none;
+  width: 100%;
+  height: 2px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.22);
+  margin: 8px 0 4px;
+  cursor: pointer;
+}
+
+input[type="range"]::-webkit-slider-thumb {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #f5fbff;
+  box-shadow: 0 0 10px rgba(160, 220, 255, 0.85);
+}
+
+.text-btn {
+  margin-top: 12px;
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: 500 12px/1 "Outfit", sans-serif;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 6px 0;
+  cursor: pointer;
+}
+
+.text-btn:hover { color: white; }
+
+.fit-note {
+  margin: 12px 0 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.fit-status {
+  margin-top: 10px;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  color: var(--ice);
+}
+
+.hint, .toast {
+  position: fixed;
+  z-index: 4;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  color: rgba(255, 255, 255, 0.72);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+}
+
+.hint { bottom: calc(22px + env(safe-area-inset-bottom, 0px)); }
+
+.toast {
+  z-index: 6;
+  bottom: calc(52px + env(safe-area-inset-bottom, 0px));
+  max-width: min(520px, calc(100vw - 48px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)));
+  padding: 10px 14px;
+  line-height: 1.4;
+  border-radius: 18px;
+  background: rgba(8, 12, 18, 0.78);
+  border: 1px solid var(--line);
+  backdrop-filter: blur(12px);
+  opacity: 0;
+  transform: translateX(-50%) translateY(8px);
+  transition: opacity 0.35s ease, transform 0.35s ease;
+  text-align: center;
+}
+
+.toast.is-on { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+.lens {
+  position: fixed;
+  z-index: 3;
+  width: 80px;
+  height: 80px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(232, 250, 255, 0.92);
+  box-shadow: 0 0 16px rgba(160, 220, 255, 0.45), inset 0 0 18px rgba(180, 230, 255, 0.16);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  display: none;
+}
+
+.lens::after {
+  content: "";
+  position: absolute;
+  inset: -9px;
+  border-radius: 50%;
+  border: 1px solid rgba(190, 235, 255, 0.28);
+}
+
+.lens.is-on { display: block; }
+
+.boot {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(ellipse at 50% 42%, #122033 0%, #05070b 58%);
+  transition: opacity 0.8s ease;
+}
+
+.boot.is-done { opacity: 0; pointer-events: none; }
+
+.boot-mark {
+  font-size: 28px;
+  letter-spacing: 0.28em;
+  text-transform: uppercase;
+  text-align: center;
+}
+
+.boot-sub {
+  margin-top: 8px;
+  text-align: center;
+  font-size: 11px;
+  letter-spacing: 0.28em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+body.hide-ui .topbar,
+body.hide-ui .panel,
+body.hide-ui .hint { opacity: 0; pointer-events: none; }
+
+button:focus-visible, input:focus-visible {
+  outline: 2px solid rgba(170, 225, 255, 0.85);
+  outline-offset: 3px;
+}
+
+@media (max-width: 760px) {
+  .panel {
+    top: auto;
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+    right: calc(12px + env(safe-area-inset-right, 0px));
+    left: calc(12px + env(safe-area-inset-left, 0px));
+    width: auto;
+    max-height: min(38vh, calc(100dvh - 96px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)));
+  }
+  .topbar {
+    top: calc(14px + env(safe-area-inset-top, 0px));
+    left: calc(14px + env(safe-area-inset-left, 0px));
+    right: calc(14px + env(safe-area-inset-right, 0px));
+  }
+  .cam-btn, .panel-toggle { height: 44px; font-size: 12px; }
+  .cam-btn { padding: 0 16px 0 14px; }
+  .panel-toggle { padding: 0 14px; }
+  .tab, .text-btn { min-height: 40px; }
+  .toast { font-size: 14px; bottom: calc(24px + env(safe-area-inset-bottom, 0px)); }
+  .hint { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .boot { transition: none; }
+}
+
+.solid-block {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.solid-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.mini-btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--ice);
+  font: 500 11px/1 "Outfit", sans-serif;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  padding: 0;
+}
+
+.mini-btn:hover { color: white; }
+
+.solid-note {
+  margin: 8px 0 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+#solidity:disabled { opacity: 0.35; }
+
+</style>
+</head>
+<body>
+  <canvas id="view"></canvas>
+  <div class="vignette" aria-hidden="true"></div>
+  <svg id="leaders" aria-hidden="true"></svg>
+  <div id="labels"></div>
+  <div id="lens" class="lens" aria-hidden="true"></div>
+
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark">Rosa</div>
+      <div class="brand-sub">X-ray hologram</div>
+    </div>
+    <div class="top-actions">
+      <button id="cam-btn" class="cam-btn" type="button" aria-pressed="false">
+        <span class="cam-dot" aria-hidden="true"></span>
+        <span id="cam-label">Camera</span>
+      </button>
+      <button id="panel-toggle" class="panel-toggle" type="button" aria-expanded="false" aria-controls="panel">Sliders</button>
+    </div>
+  </header>
+
+  <aside class="panel" id="panel" hidden>
+    <div class="tabs" role="tablist">
+      <button type="button" class="tab is-on" data-tab="layers" role="tab" aria-selected="true">Layers</button>
+      <button type="button" class="tab" data-tab="look" role="tab" aria-selected="false">Look</button>
+      <button type="button" class="tab" data-tab="fit" role="tab" aria-selected="false">Fit to hand</button>
+    </div>
+
+    <div class="tab-page is-on" id="page-layers">
+      <div class="layer" data-part="outer"><i class="swatch" style="--swatch:#d7f4ff"></i><button type="button" class="part-name" data-select="outer">Outer petals</button><input type="checkbox" data-layer="outer" checked /></div>
+      <div class="layer" data-part="inner"><i class="swatch" style="--swatch:#f0c6d8"></i><button type="button" class="part-name" data-select="inner">Inner petals</button><input type="checkbox" data-layer="inner" checked /></div>
+      <div class="layer" data-part="bud"><i class="swatch" style="--swatch:#ffd0e4"></i><button type="button" class="part-name" data-select="bud">Bud</button><input type="checkbox" data-layer="bud" checked /></div>
+      <div class="layer" data-part="sepals"><i class="swatch" style="--swatch:#b7f0e4"></i><button type="button" class="part-name" data-select="sepals">Sepals</button><input type="checkbox" data-layer="sepals" checked /></div>
+      <div class="layer" data-part="receptacle"><i class="swatch" style="--swatch:#9fe0d6"></i><button type="button" class="part-name" data-select="receptacle">Receptacle</button><input type="checkbox" data-layer="receptacle" checked /></div>
+      <div class="layer" data-part="stem"><i class="swatch" style="--swatch:#8fd4cc"></i><button type="button" class="part-name" data-select="stem">Stem</button><input type="checkbox" data-layer="stem" checked /></div>
+      <div class="layer" data-part="thorns"><i class="swatch" style="--swatch:#e7fbff"></i><button type="button" class="part-name" data-select="thorns">Thorns</button><input type="checkbox" data-layer="thorns" checked /></div>
+      <div class="layer" data-part="leaves"><i class="swatch" style="--swatch:#c6f3ea"></i><button type="button" class="part-name" data-select="leaves">Leaves</button><input type="checkbox" data-layer="leaves" checked /></div>
+      <div class="layer" data-part="vascular"><i class="swatch" style="--swatch:#f4fdff"></i><button type="button" class="part-name" data-select="vascular">Vascular</button><input type="checkbox" data-layer="vascular" checked /></div>
+      <div class="solid-block">
+        <div class="solid-head">
+          <span>Selected</span>
+          <button type="button" class="mini-btn" id="select-all">All</button>
+        </div>
+        <p class="solid-note" id="solid-target">Click a part, or its name</p>
+        <div class="slider">
+          <label for="solidity">Opacity</label>
+          <span class="val" id="solidity-val">Glass</span>
+          <input id="solidity" type="range" min="0" max="1" step="0.01" value="0" disabled />
+        </div>
+      </div>
+    </div>
+
+    <div class="tab-page" id="page-look">
+      <div class="slider">
+        <label for="glow">Glow</label>
+        <span class="val" id="glow-val">0.50</span>
+        <input id="glow" type="range" min="0.1" max="1.4" step="0.01" value="0.5" />
+      </div>
+      <div class="slider">
+        <label for="opacity">Transparency</label>
+        <span class="val" id="opacity-val">1.00</span>
+        <input id="opacity" type="range" min="0.35" max="1.45" step="0.01" value="1" />
+      </div>
+      <div class="slider">
+        <label for="hue">Color hue</label>
+        <span class="val" id="hue-val">0°</span>
+        <input id="hue" type="range" min="-80" max="80" step="1" value="0" />
+      </div>
+      <div class="slider">
+        <label for="solidity-all">Solidity</label>
+        <span class="val" id="solidity-all-val">Glass</span>
+        <input id="solidity-all" type="range" min="0" max="1" step="0.01" value="0" />
+      </div>
+      <label class="check"><input id="labels-toggle" type="checkbox" checked /><span>Labels</span></label>
+      <label class="check"><input id="spin-toggle" type="checkbox" checked /><span>Idle rotation</span></label>
+      <button type="button" class="text-btn" id="reset-glass">Reset glass</button>
+      <button type="button" class="text-btn" id="reset-view">Reset view</button>
+    </div>
+
+    <div class="tab-page" id="page-fit">
+      <div class="slider">
+        <label for="size">Overall size</label>
+        <span class="val" id="size-val">1.00</span>
+        <input id="size" type="range" min="0.35" max="1.8" step="0.01" value="1" />
+      </div>
+      <div class="slider">
+        <label for="height">Height offset</label>
+        <span class="val" id="height-val">0.00</span>
+        <input id="height" type="range" min="-0.7" max="0.9" step="0.01" value="0" />
+      </div>
+      <label class="check"><input id="lens-toggle" type="checkbox" checked /><span>X-ray lens</span></label>
+      <p class="fit-note">With the camera on, the rose floats just above your palm and turns with your hand. The index fingertip opens a circular lens: petals thin out there, and the vascular layer brightens.</p>
+      <div class="fit-status" id="fit-status">Camera off</div>
+    </div>
+  </aside>
+
+  <p class="hint" id="hint">Drag to orbit · Scroll to zoom · H hides controls</p>
+  <div class="toast" id="toast" role="status"></div>
+
+  <div class="boot" id="boot">
+    <div>
+      <div class="boot-mark">Rosa</div>
+      <div class="boot-sub">X-ray hologram</div>
+    </div>
+  </div>
+
+  <script>
+    window.addEventListener('error', function (event) {
+      var el = document.querySelector('#boot .boot-sub');
+      if (!el) return;
+      var message = String(event && event.message || '');
+      if (/three|import|module|webgl|failed to fetch/i.test(message)) {
+        el.textContent = 'Could not load. Chrome needs a network connection for Three.js.';
+      }
+    });
+  </script>
+  <script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+  }
+}
+</script>
+<script type="module">
+/* Rosa X-Ray Hologram. Three.js and MediaPipe load from the CDN. */
+
+// src/main.js
+import * as THREE4 from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
+import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+
+// src/rose.js
+import * as THREE2 from "three";
+
+// src/materials.js
+import * as THREE from "three";
+var VERT = (
+  /* glsl */
+  `
+varying vec3 vWorld;
+varying vec3 vNormalW;
+varying vec2 vUv;
+
+void main() {
+  vec4 world = modelMatrix * vec4(position, 1.0);
+  vWorld = world.xyz;
+  vNormalW = normalize(mat3(modelMatrix) * normal);
+  vUv = uv;
+  gl_Position = projectionMatrix * viewMatrix * world;
+}
+`
+);
+var FRAG = (
+  /* glsl */
+  `
+precision highp float;
+
+uniform float uTime;
+uniform float uGlow;
+uniform float uOpacity;
+uniform float uHue;
+uniform vec3 uLensPos;
+uniform float uLensRadius;
+uniform float uLensMode;
+uniform vec3 uLightDir;
+uniform vec3 uColor;
+uniform float uPink;
+uniform float uBaseAlpha;
+uniform float uFresnelPow;
+uniform float uPattern;
+uniform float uVeinAmt;
+uniform float uMode;
+uniform float uEmissive;
+uniform float uSolid;
+uniform float uHighlight;
+
+varying vec3 vWorld;
+varying vec3 vNormalW;
+varying vec2 vUv;
+
+vec3 hueShift(vec3 color, float h) {
+  const vec3 k = vec3(0.57735027);
+  float c = cos(h);
+  float s = sin(h);
+  return color * c + cross(k, color) * s + k * dot(k, color) * (1.0 - c);
+}
+
+float petalVeins(vec2 uv) {
+  float x = abs(uv.x * 2.0 - 1.0);
+  float y = uv.y;
+  float midW = mix(0.02, 0.006, y);
+  float mid = smoothstep(midW, midW * 0.2, x);
+  mid *= smoothstep(0.03, 0.12, y);
+  float v = mid;
+  for (int i = 0; i < 4; i++) {
+    float fi = float(i);
+    float y0 = 0.3 + fi * 0.15;
+    float yLine = y0 + x * 0.14;
+    float d = abs(y - yLine);
+    float b = smoothstep(0.008, 0.0, d);
+    b *= smoothstep(0.05, 0.16, x) * smoothstep(0.8, 0.4, x);
+    v = max(v, b * 0.4);
+  }
+  return clamp(v, 0.0, 1.0);
+}
+
+float leafVeins(vec2 uv) {
+  float x = abs(uv.x * 2.0 - 1.0);
+  float y = uv.y;
+  float midW = mix(0.07, 0.014, smoothstep(0.0, 0.8, y));
+  float mid = smoothstep(midW, midW * 0.15, x);
+  mid *= smoothstep(0.0, 0.05, y) * smoothstep(1.0, 0.92, y);
+  float v = mid;
+  for (int i = 0; i < 7; i++) {
+    float fi = float(i);
+    float y0 = 0.14 + fi * 0.11;
+    float yLine = y0 + x * (0.18 + y0 * 0.12);
+    float d = abs(y - yLine);
+    float w = mix(0.02, 0.007, x);
+    float b = smoothstep(w, 0.0, d);
+    b *= smoothstep(0.0, 0.06, x) * smoothstep(0.98, 0.7, x);
+    v = max(v, b * 0.9);
+  }
+  return clamp(v, 0.0, 1.0);
+}
+
+void main() {
+  vec3 N = normalize(vNormalW);
+  if (!gl_FrontFacing) N = -N;
+  vec3 V = normalize(cameraPosition - vWorld);
+  vec3 L = normalize(uLightDir);
+  vec3 H = normalize(L + V);
+  float ndv = clamp(dot(N, V), 0.0, 1.0);
+  float fres = pow(1.0 - ndv, uFresnelPow);
+  float diff = pow(clamp(dot(N, L), 0.0, 1.0), 0.8);
+  float fill = pow(clamp(dot(N, normalize(vec3(-0.6, 0.25, -0.4))), 0.0, 1.0), 1.1);
+  float spec = pow(clamp(dot(N, H), 0.0, 1.0), 96.0);
+  float back = pow(clamp(dot(N, -L) * 0.5 + 0.5, 0.0, 1.0), 1.6);
+
+  float pinkAmt = clamp(uPink + 0.1 * smoothstep(0.72, 1.0, vUv.y), 0.0, 1.0);
+  vec3 tint = hueShift(mix(uColor, vec3(1.0, 0.64, 0.78), pinkAmt), uHue);
+
+  float inner = 0.0;
+  if (uLensMode > 0.5) {
+    float d = distance(vWorld, uLensPos);
+    inner = smoothstep(uLensRadius, uLensRadius * 0.22, d);
+  }
+
+  if (uMode > 1.5) {
+    vec3 col = hueShift(vec3(0.62, 0.9, 1.0), uHue);
+    col *= (0.55 + fres * 1.15) * uGlow;
+    float reveal = (uLensMode > 0.5) ? mix(0.05, 1.0, inner) : 1.0;
+    float alpha = (0.4 + 0.5 * fres) * uOpacity * reveal;
+    vec3 solidCol = hueShift(vec3(0.45, 0.72, 0.78), uHue) * (0.62 + fres * 0.28) * uGlow;
+    solidCol += vec3(0.8, 0.94, 1.0) * fres * 0.22 * uGlow;
+    col = mix(col, solidCol, uSolid);
+    col += vec3(0.7, 0.92, 1.0) * fres * uHighlight * 0.45;
+    float solidAlpha = clamp(uOpacity, 0.0, 1.0);
+    if (uLensMode > 0.5) solidAlpha *= mix(1.0, 0.22, inner);
+    alpha = mix(alpha, solidAlpha, uSolid);
+    gl_FragColor = vec4(col, alpha);
+    return;
+  }
+
+  if (uMode > 0.5) {
+    float veins = (uPattern > 1.5) ? leafVeins(vUv) : petalVeins(vUv);
+    float mask = smoothstep(0.42, 0.92, veins);
+    vec3 col = hueShift(vec3(0.7, 0.92, 1.0), uHue) * (0.45 + veins * 0.35) * uGlow;
+    float reveal = (uLensMode > 0.5) ? mix(0.05, 1.0, inner) : 1.0;
+    float alpha = mask * 0.32 * uOpacity * reveal;
+    col += vec3(0.75, 0.94, 1.0) * fres * uHighlight * 0.4;
+    float solidAlpha = mask * clamp(uOpacity, 0.0, 1.0);
+    if (uLensMode > 0.5) solidAlpha *= mix(1.0, 0.22, inner);
+    alpha = mix(alpha, solidAlpha, uSolid);
+    gl_FragColor = vec4(col, alpha);
+    return;
+  }
+
+  float veins = 0.0;
+  if (uPattern > 1.5) veins = leafVeins(vUv);
+  else if (uPattern > 0.5) veins = petalVeins(vUv);
+
+  float shade = 0.14 + 0.42 * diff + 0.1 * fill + 0.08 * back;
+  vec3 col = tint * shade;
+  vec3 rim = mix(vec3(0.55, 0.86, 1.0), vec3(1.0, 0.7, 0.84), pinkAmt);
+  col += rim * fres * 0.85;
+  col += vec3(0.82, 0.95, 1.0) * fres * fres * 0.55;
+  col += vec3(1.0) * spec * 0.55;
+  col += rim * veins * uVeinAmt;
+  col += tint * uEmissive * (0.55 + 0.45 * fres);
+
+  float band = sin(dot(vWorld, vec3(0.4, 1.15, 0.25)) - uTime * 0.62);
+  band = smoothstep(0.72, 1.0, band);
+  col += vec3(0.75, 0.92, 1.0) * band * band * 0.18;
+
+  float alpha = uBaseAlpha * (0.42 + 0.72 * fres);
+  alpha = clamp(alpha, 0.0, 0.82);
+  if (uLensMode > 0.5) {
+    alpha *= mix(1.0, 0.2, inner);
+    col += vec3(0.65, 0.9, 1.0) * inner * 0.4;
+  }
+  alpha *= uOpacity;
+  col *= uGlow;
+  vec3 solidCol = tint * (0.55 + 0.32 * diff + 0.08 * fill);
+  solidCol += rim * fres * 0.42;
+  solidCol += vec3(1.0) * spec * 0.28;
+  solidCol += tint * uEmissive * 0.5;
+  solidCol *= uGlow;
+  col = mix(col, solidCol, uSolid);
+  col += vec3(0.72, 0.92, 1.0) * fres * uHighlight * 0.55;
+  float solidAlpha = clamp(uOpacity, 0.0, 1.0);
+  if (uLensMode > 0.5) solidAlpha *= mix(1.0, 0.2, inner);
+  alpha = mix(alpha, solidAlpha, uSolid);
+  gl_FragColor = vec4(col, alpha);
+}
+`
+);
+function makeShared() {
+  return {
+    uTime: { value: 0 },
+    uGlow: { value: 1 },
+    uOpacity: { value: 1 },
+    uHue: { value: 0 },
+    uLensMode: { value: 0 },
+    uLensPos: { value: new THREE.Vector3() },
+    uLensRadius: { value: 0.45 },
+    uLightDir: { value: new THREE.Vector3(0.32, 0.84, 0.48).normalize() }
+  };
+}
+function makeMaterial(shared, opts) {
+  const mode = opts.mode ?? 0;
+  const blending = mode > 0 ? THREE.AdditiveBlending : THREE.NormalBlending;
+  const material = new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: shared.uTime,
+      uGlow: shared.uGlow,
+      uOpacity: shared.uOpacity,
+      uHue: shared.uHue,
+      uLensMode: shared.uLensMode,
+      uLensPos: shared.uLensPos,
+      uLensRadius: shared.uLensRadius,
+      uLightDir: shared.uLightDir,
+      uColor: { value: new THREE.Color(opts.color || "#d7f4ff") },
+      uPink: { value: opts.pink ?? 0 },
+      uBaseAlpha: { value: opts.alpha ?? 0.4 },
+      uFresnelPow: { value: opts.fresnel ?? 2.15 },
+      uPattern: { value: opts.pattern ?? 0 },
+      uVeinAmt: { value: opts.vein ?? 0 },
+      uMode: { value: mode },
+      uEmissive: { value: opts.emissive ?? 0 },
+      uSolid: { value: 0 },
+      uHighlight: { value: 0 }
+    },
+    vertexShader: VERT,
+    fragmentShader: FRAG,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending,
+    polygonOffset: mode === 1,
+    polygonOffsetFactor: mode === 1 ? -2 : 0,
+    polygonOffsetUnits: mode === 1 ? -2 : 0
+  });
+  material.userData.glassMode = mode;
+  material.userData.baseBlending = blending;
+  material.userData.flagSig = "1|0|" + blending;
+  return material;
+}
+function createMaterials() {
+  const shared = makeShared();
+  const glass = (opts) => makeMaterial(shared, opts);
+  return {
+    shared,
+    outer: glass({
+      color: "#c5ecff",
+      pink: 0.06,
+      alpha: 0.5,
+      pattern: 1,
+      vein: 0.07,
+      fresnel: 2.5
+    }),
+    inner: glass({
+      color: "#f3e4ff",
+      pink: 0.58,
+      alpha: 0.46,
+      pattern: 1,
+      vein: 0.05,
+      fresnel: 2.25,
+      emissive: 0.05
+    }),
+    bud: glass({
+      color: "#ffe4f0",
+      pink: 0.78,
+      alpha: 0.52,
+      pattern: 0,
+      vein: 0,
+      fresnel: 2.05,
+      emissive: 0.1
+    }),
+    sepal: glass({
+      color: "#c6f6ea",
+      pink: 0.02,
+      alpha: 0.46,
+      pattern: 2,
+      vein: 0.32,
+      fresnel: 2.05
+    }),
+    receptacle: glass({
+      color: "#b7ebe3",
+      pink: 0.04,
+      alpha: 0.55,
+      pattern: 0,
+      fresnel: 1.9
+    }),
+    stem: glass({
+      color: "#9fddd4",
+      pink: 0,
+      alpha: 0.48,
+      pattern: 0,
+      fresnel: 1.85
+    }),
+    thorn: glass({
+      color: "#eefcff",
+      pink: 0,
+      alpha: 0.58,
+      pattern: 0,
+      fresnel: 1.55
+    }),
+    leaf: glass({
+      color: "#c9f6ee",
+      pink: 0,
+      alpha: 0.44,
+      pattern: 2,
+      vein: 0.4,
+      fresnel: 2.1
+    }),
+    veinPetal: glass({ mode: 1, pattern: 1, alpha: 0.95 }),
+    veinLeaf: glass({ mode: 1, pattern: 2, alpha: 0.95 }),
+    veinStem: glass({ mode: 2, alpha: 0.9 })
+  };
+}
+
+// src/rose.js
+var ROSE_YAW = 0.38;
+var UP = new THREE2.Vector3(0, 1, 0);
+var CAM_DIR = new THREE2.Vector3(2.05, 0.94, 5.15).normalize();
+var PETAL_PROFILE = [
+  [0, 0.08],
+  [0.07, 0.18],
+  [0.16, 0.4],
+  [0.3, 0.7],
+  [0.46, 0.92],
+  [0.62, 1],
+  [0.76, 0.9],
+  [0.88, 0.58],
+  [0.96, 0.24],
+  [1, 0.05]
+];
+var SEPAL_PROFILE = [
+  [0, 0.2],
+  [0.07, 0.72],
+  [0.16, 1],
+  [0.32, 0.66],
+  [0.52, 0.34],
+  [0.72, 0.14],
+  [0.9, 0.045],
+  [1, 0.012]
+];
+var LEAF_PROFILE = [
+  [0, 0.04],
+  [0.07, 0.22],
+  [0.18, 0.68],
+  [0.34, 1],
+  [0.52, 0.9],
+  [0.7, 0.55],
+  [0.86, 0.22],
+  [0.95, 0.07],
+  [1, 0.015]
+];
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = a + 1831565813 | 0;
+    let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+function lerp(a, b, t) {
+  return a + (b - a) * t;
+}
+function sampleKeys(keys, t) {
+  if (t <= keys[0][0]) return keys[0][1];
+  for (let i = 0; i < keys.length - 1; i += 1) {
+    const [x0, y0] = keys[i];
+    const [x1, y1] = keys[i + 1];
+    if (t <= x1) {
+      const u = (t - x0) / (x1 - x0);
+      const s = u * u * (3 - 2 * u);
+      return y0 + (y1 - y0) * s;
+    }
+  }
+  return keys[keys.length - 1][1];
+}
+function tipExtra(t, tipCurl) {
+  if (!tipCurl || t < 0.62) return 0;
+  const k = (t - 0.62) / 0.38;
+  return k * k * tipCurl;
+}
+function toothFactor(t, teeth) {
+  if (!teeth) return 1;
+  const ft = t * teeth % 1;
+  const tooth = ft < 0.7 ? ft / 0.7 : (1 - ft) / 0.3;
+  const mask = Math.sin(Math.PI * Math.min(1, t));
+  return 1 - 0.2 * (1 - tooth) * mask;
+}
+function createBlade(opts) {
+  const rows = opts.rows ?? 26;
+  const cols = opts.cols ?? 14;
+  const positions = [];
+  const uvs = [];
+  const indices = [];
+  const angles = [];
+  const mids = [];
+  let y = 0;
+  let z = 0;
+  const start = opts.startAngle || 0;
+  const tipCurl = opts.tipCurl || 0;
+  for (let i = 0; i <= rows; i += 1) {
+    const t = i / rows;
+    const ang = start + t * opts.arc + tipExtra(t, tipCurl);
+    if (i > 0) {
+      const midAng = (ang + angles[i - 1]) * 0.5;
+      const ds = opts.length / rows;
+      y += Math.cos(midAng) * ds;
+      z += Math.sin(midAng) * ds;
+    }
+    angles.push(ang);
+    mids.push(new THREE2.Vector3(0, y, z));
+  }
+  for (let i = 0; i <= rows; i += 1) {
+    const t = i / rows;
+    const ang = angles[i];
+    const outside = new THREE2.Vector3(0, -Math.sin(ang), Math.cos(ang));
+    const mid = mids[i];
+    const profile = sampleKeys(opts.profile, t);
+    const teeth = toothFactor(t, opts.teeth || 0);
+    for (let j = 0; j <= cols; j += 1) {
+      const s = j / cols * 2 - 1;
+      const edge = Math.abs(s);
+      const asym = 1 + (opts.asym || 0) * s;
+      const wScale = lerp(1, teeth, edge ** 2.2);
+      const half = opts.width * 0.5 * profile * asym * wScale;
+      const cup = edge ** 1.55 * (opts.cup || 0) * opts.width * Math.sin(Math.PI * t);
+      const ruf = Math.sin(s * Math.PI * (opts.ruffleFreq || 3)) * edge ** 1.35 * (opts.ruffle || 0) * Math.sin(Math.PI * t);
+      const rib = Math.exp(-((s * 3.1) ** 2)) * (opts.rib || 0) * Math.sin(Math.PI * Math.min(t * 1.15, 1));
+      const pos = mid.clone();
+      pos.x = s * half;
+      pos.addScaledVector(outside, -cup + ruf + rib);
+      positions.push(pos.x, pos.y, pos.z);
+      uvs.push(j / cols, t);
+    }
+  }
+  for (let i = 0; i < rows; i += 1) {
+    for (let j = 0; j < cols; j += 1) {
+      const a = i * (cols + 1) + j;
+      const b = a + 1;
+      const c = a + (cols + 1);
+      const d = c + 1;
+      indices.push(a, b, c, b, d, c);
+    }
+  }
+  const geometry = new THREE2.BufferGeometry();
+  geometry.setAttribute("position", new THREE2.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute("uv", new THREE2.Float32BufferAttribute(uvs, 2));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  const nrm = geometry.attributes.normal;
+  let nz = 0;
+  for (let i = 0; i < nrm.count; i += 1) nz += nrm.getZ(i);
+  if (nz < 0) {
+    const idx = geometry.index.array;
+    for (let i = 0; i < idx.length; i += 3) {
+      const tmp = idx[i];
+      idx[i] = idx[i + 1];
+      idx[i + 1] = tmp;
+    }
+    geometry.index.needsUpdate = true;
+    geometry.computeVertexNormals();
+  }
+  const ai = Math.round(rows * (opts.anchorT ?? 0.68));
+  const anchorAng = angles[ai];
+  return {
+    geometry,
+    anchorLocal: mids[ai].clone(),
+    outLocal: new THREE2.Vector3(0, -Math.sin(anchorAng), Math.cos(anchorAng))
+  };
+}
+function shellGeometry(geometry, amount) {
+  const geo = geometry.clone();
+  const pos = geo.getAttribute("position");
+  const norm = geo.getAttribute("normal");
+  for (let i = 0; i < pos.count; i += 1) {
+    pos.setXYZ(
+      i,
+      pos.getX(i) + norm.getX(i) * amount,
+      pos.getY(i) + norm.getY(i) * amount,
+      pos.getZ(i) + norm.getZ(i) * amount
+    );
+  }
+  pos.needsUpdate = true;
+  return geo;
+}
+function buildCurveTube(curve, tubular, radiusFn, radial, capStart) {
+  const positions = [];
+  const uvs = [];
+  const indices = [];
+  const frames = [];
+  const side = new THREE2.Vector3(1, 0, 0);
+  for (let i = 0; i <= tubular; i += 1) {
+    const t = i / tubular;
+    const tc = Math.min(0.999, Math.max(1e-3, t));
+    const T = curve.getTangentAt(tc).normalize();
+    let N = new THREE2.Vector3().crossVectors(side, T);
+    if (N.lengthSq() < 1e-6) N = new THREE2.Vector3().crossVectors(new THREE2.Vector3(0, 0, 1), T);
+    N.normalize();
+    const B = new THREE2.Vector3().crossVectors(T, N).normalize();
+    const p = curve.getPointAt(t);
+    frames.push({ p, N, B, T, t });
+    const r = radiusFn(t);
+    for (let j = 0; j <= radial; j += 1) {
+      const a = j / radial * Math.PI * 2;
+      const x = Math.cos(a);
+      const y = Math.sin(a);
+      positions.push(
+        p.x + (N.x * x + B.x * y) * r,
+        p.y + (N.y * x + B.y * y) * r,
+        p.z + (N.z * x + B.z * y) * r
+      );
+      uvs.push(j / radial, t);
+    }
+  }
+  for (let i = 0; i < tubular; i += 1) {
+    for (let j = 0; j < radial; j += 1) {
+      const a = i * (radial + 1) + j;
+      const b = a + (radial + 1);
+      const d = a + 1;
+      const c = b + 1;
+      indices.push(a, b, d, b, c, d);
+    }
+  }
+  if (capStart) {
+    const center = positions.length / 3;
+    const p = frames[0].p;
+    positions.push(p.x, p.y, p.z);
+    uvs.push(0.5, 0);
+    for (let j = 0; j < radial; j += 1) indices.push(center, j, j + 1);
+  }
+  const geometry = new THREE2.BufferGeometry();
+  geometry.setAttribute("position", new THREE2.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute("uv", new THREE2.Float32BufferAttribute(uvs, 2));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  return { geometry, frames };
+}
+function frameAt(frames, t) {
+  const x = THREE2.MathUtils.clamp(t, 0, 1) * (frames.length - 1);
+  const i = Math.min(frames.length - 2, Math.floor(x));
+  const f = x - i;
+  const a = frames[i];
+  const b = frames[i + 1];
+  return {
+    p: a.p.clone().lerp(b.p, f),
+    N: a.N.clone().lerp(b.N, f).normalize(),
+    B: a.B.clone().lerp(b.B, f).normalize(),
+    T: a.T.clone().lerp(b.T, f).normalize()
+  };
+}
+function createThornGeometry(length, radius) {
+  const segs = 7;
+  const radial = 5;
+  const positions = [];
+  const uvs = [];
+  const indices = [];
+  for (let i = 0; i <= segs; i += 1) {
+    const t = i / segs;
+    const r = radius * (1 - t) ** 0.55;
+    const bend = t * t * length * 0.42;
+    for (let j = 0; j <= radial; j += 1) {
+      const a = j / radial * Math.PI * 2;
+      positions.push(Math.cos(a) * r * 0.72, t * length, Math.sin(a) * r * 0.42 + bend);
+      uvs.push(j / radial, t);
+    }
+  }
+  for (let i = 0; i < segs; i += 1) {
+    for (let j = 0; j < radial; j += 1) {
+      const a = i * (radial + 1) + j;
+      const b = a + (radial + 1);
+      const d = a + 1;
+      const c = b + 1;
+      indices.push(a, b, d, b, c, d);
+    }
+  }
+  const geometry = new THREE2.BufferGeometry();
+  geometry.setAttribute("position", new THREE2.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute("uv", new THREE2.Float32BufferAttribute(uvs, 2));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+function glowTexture() {
+  const size = 128;
+  const data = new Uint8Array(size * size * 4);
+  const c = (size - 1) / 2;
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      const d = Math.hypot(x - c, y - c) / c;
+      const a = Math.exp(-d * d * 3.4);
+      const i = (y * size + x) * 4;
+      data[i] = 255;
+      data[i + 1] = 236;
+      data[i + 2] = 246;
+      data[i + 3] = Math.max(0, Math.min(255, a * 255));
+    }
+  }
+  const tex = new THREE2.DataTexture(data, size, size);
+  tex.needsUpdate = true;
+  tex.colorSpace = THREE2.SRGBColorSpace;
+  return tex;
+}
+function tag(mesh, kind, order) {
+  mesh.userData.kind = kind;
+  mesh.userData.bloom = true;
+  mesh.renderOrder = order;
+  return mesh;
+}
+function orientPetal(az, twist, openJ) {
+  const q = new THREE2.Quaternion().setFromAxisAngle(UP, az);
+  q.multiply(new THREE2.Quaternion().setFromAxisAngle(new THREE2.Vector3(0, 0, 1), twist));
+  q.multiply(new THREE2.Quaternion().setFromAxisAngle(new THREE2.Vector3(1, 0, 0), openJ));
+  return q;
+}
+function basisQuaternion(yAxis, zHint) {
+  const y = yAxis.clone().normalize();
+  let x = new THREE2.Vector3().crossVectors(y, zHint);
+  if (x.lengthSq() < 1e-6) x.crossVectors(y, new THREE2.Vector3(1, 0, 0));
+  if (x.lengthSq() < 1e-6) x.set(0, 0, 1);
+  x.normalize();
+  const z = new THREE2.Vector3().crossVectors(x, y).normalize();
+  if (z.dot(zHint) < 0) {
+    z.negate();
+    x.negate();
+  }
+  return new THREE2.Quaternion().setFromRotationMatrix(new THREE2.Matrix4().makeBasis(x, y, z));
+}
+function localPoint(mesh, point) {
+  return point.clone().applyQuaternion(mesh.quaternion).add(mesh.position);
+}
+function buildRose() {
+  const rand = mulberry32(19);
+  const materials = createMaterials();
+  const sway = new THREE2.Group();
+  sway.name = "rose";
+  const layers = {
+    outer: new THREE2.Group(),
+    inner: new THREE2.Group(),
+    bud: new THREE2.Group(),
+    sepals: new THREE2.Group(),
+    receptacle: new THREE2.Group(),
+    stem: new THREE2.Group(),
+    thorns: new THREE2.Group(),
+    leaves: new THREE2.Group(),
+    vascular: new THREE2.Group()
+  };
+  Object.values(layers).forEach((group) => sway.add(group));
+  const order = {
+    outer: 4,
+    inner: 5,
+    bud: 6,
+    sepals: 3,
+    receptacle: 2,
+    stem: 1,
+    thorns: 3,
+    leaves: 3,
+    vascular: 7
+  };
+  const buckets = { outer: [], inner: [], bud: [], sepals: [], thorns: [], leaves: [] };
+  const labels2 = [];
+  const whorls = [
+    {
+      layer: "outer",
+      count: 10,
+      golden: false,
+      phase: 0.18,
+      length: 1.08,
+      width: 1.16,
+      arc: 1.02,
+      tipCurl: 0.5,
+      startAngle: 0.3,
+      cup: 0.24,
+      ruffle: 0.02,
+      rib: 0.02,
+      attachY: -0.01,
+      baseR: 0.12,
+      heightStep: 0,
+      jitter: 1,
+      veins: true
+    },
+    {
+      layer: "inner",
+      count: 11,
+      golden: true,
+      phase: 0.4,
+      length: 0.76,
+      width: 0.8,
+      arc: 0.8,
+      tipCurl: 0.1,
+      startAngle: 0.16,
+      cup: 0.28,
+      ruffle: 0.01,
+      rib: 0.016,
+      attachY: 0.06,
+      baseR: 0.06,
+      heightStep: 0.01,
+      jitter: 0.65,
+      veins: false
+    },
+    {
+      layer: "bud",
+      count: 9,
+      golden: true,
+      phase: 1.1,
+      length: 0.5,
+      width: 0.44,
+      arc: 0.58,
+      tipCurl: 0.04,
+      startAngle: 0.18,
+      cup: 0.28,
+      ruffle: 0,
+      rib: 0.01,
+      attachY: 0.14,
+      baseR: 0.025,
+      heightStep: 0.016,
+      jitter: 0.3,
+      veins: false,
+      spiral: 0.28
+    },
+    {
+      layer: "bud",
+      count: 7,
+      golden: true,
+      phase: 2.2,
+      length: 0.24,
+      width: 0.18,
+      arc: 0.18,
+      tipCurl: -0.05,
+      startAngle: 0.08,
+      cup: 0.22,
+      ruffle: 0,
+      rib: 4e-3,
+      attachY: 0.24,
+      baseR: 0.01,
+      heightStep: 0.012,
+      jitter: 0.15,
+      veins: false,
+      spiral: 0.4
+    }
+  ];
+  const matFor = {
+    outer: materials.outer,
+    inner: materials.inner,
+    bud: materials.bud
+  };
+  for (const whorl of whorls) {
+    for (let i = 0; i < whorl.count; i += 1) {
+      const j = whorl.jitter;
+      const az = (whorl.golden ? i * Math.PI * (3 - Math.sqrt(5)) : i / whorl.count * Math.PI * 2) + whorl.phase + (rand() - 0.5) * 0.08 * j;
+      const blade = createBlade({
+        length: whorl.length * (1 + (rand() - 0.5) * 0.08 * j),
+        width: whorl.width * (1 + (rand() - 0.5) * 0.1 * j),
+        arc: whorl.arc + (rand() - 0.5) * 0.12 * j,
+        tipCurl: whorl.tipCurl + (rand() - 0.5) * 0.08 * j,
+        startAngle: whorl.startAngle,
+        cup: whorl.cup,
+        ruffle: whorl.ruffle,
+        rib: whorl.rib,
+        asym: (rand() - 0.5) * 0.1 * j,
+        profile: PETAL_PROFILE,
+        rows: whorl.layer === "bud" ? 24 : 32,
+        cols: whorl.layer === "bud" ? 12 : 18,
+        anchorT: whorl.layer === "outer" ? 0.72 : 0.62
+      });
+      const mesh = tag(new THREE2.Mesh(blade.geometry, matFor[whorl.layer]), whorl.layer, order[whorl.layer]);
+      mesh.position.set(
+        Math.sin(az) * whorl.baseR,
+        whorl.attachY + i * whorl.heightStep + (rand() - 0.5) * 0.012 * j,
+        Math.cos(az) * whorl.baseR
+      );
+      const spiral = (whorl.spiral || 0) * i;
+      mesh.quaternion.copy(orientPetal(az, spiral + (rand() - 0.5) * 0.14 * j, (rand() - 0.5) * 0.05 * j));
+      mesh.userData.anchorLocal = blade.anchorLocal;
+      mesh.userData.outLocal = blade.outLocal;
+      layers[whorl.layer].add(mesh);
+      buckets[whorl.layer].push(mesh);
+      if (whorl.veins) {
+        const vein = tag(
+          new THREE2.Mesh(shellGeometry(blade.geometry, 4e-3), materials.veinPetal),
+          "vascular",
+          order.vascular
+        );
+        vein.position.copy(mesh.position);
+        vein.quaternion.copy(mesh.quaternion);
+        vein.userData.vascular = true;
+        layers.vascular.add(vein);
+        mesh.userData.vein = vein;
+      }
+    }
+  }
+  for (let i = 0; i < 5; i += 1) {
+    const az = i / 5 * Math.PI * 2 + 0.35;
+    const blade = createBlade({
+      length: 0.62 + (rand() - 0.5) * 0.05,
+      width: 0.16,
+      arc: 0.72,
+      tipCurl: 0.28,
+      startAngle: 1.25,
+      cup: 0.08,
+      ruffle: 4e-3,
+      rib: 0.03,
+      profile: SEPAL_PROFILE,
+      rows: 16,
+      cols: 6,
+      anchorT: 0.7
+    });
+    const mesh = tag(new THREE2.Mesh(blade.geometry, materials.sepal), "sepals", order.sepals);
+    mesh.position.set(Math.sin(az) * 0.07, -0.04, Math.cos(az) * 0.07);
+    mesh.quaternion.copy(orientPetal(az, (rand() - 0.5) * 0.18, (rand() - 0.5) * 0.08));
+    mesh.userData.anchorLocal = blade.anchorLocal;
+    mesh.userData.outLocal = blade.outLocal;
+    layers.sepals.add(mesh);
+    buckets.sepals.push(mesh);
+  }
+  const hipPts = [];
+  const hipProfile = [
+    [0.02, -0.09],
+    [0.055, -0.06],
+    [0.095, -0.02],
+    [0.112, 0.025],
+    [0.09, 0.06],
+    [0.05, 0.09]
+  ];
+  for (const [r, y] of hipProfile) hipPts.push(new THREE2.Vector2(r, y));
+  const hip = tag(new THREE2.Mesh(new THREE2.LatheGeometry(hipPts, 28), materials.receptacle), "receptacle", order.receptacle);
+  layers.receptacle.add(hip);
+  const stemCurve = new THREE2.CatmullRomCurve3([
+    new THREE2.Vector3(0.01, -1.98, 0),
+    new THREE2.Vector3(0.07, -1.32, 0.045),
+    new THREE2.Vector3(-0.035, -0.68, -0.02),
+    new THREE2.Vector3(0.025, -0.2, 0.015),
+    new THREE2.Vector3(0, 0.02, 0)
+  ]);
+  const stemRadius = (t) => lerp(0.046, 0.027, t);
+  const stemTube = buildCurveTube(stemCurve, 56, stemRadius, 12, true);
+  const stem = tag(new THREE2.Mesh(stemTube.geometry, materials.stem), "stem", order.stem);
+  layers.stem.add(stem);
+  const pith = buildCurveTube(stemCurve, 40, (t) => stemRadius(t) * 0.22, 6, false);
+  const pithMesh = tag(new THREE2.Mesh(pith.geometry, materials.veinStem), "vascular", order.vascular);
+  pithMesh.userData.vascular = true;
+  layers.vascular.add(pithMesh);
+  for (let k = 0; k < 5; k += 1) {
+    const a0 = k / 5 * Math.PI * 2;
+    const pts = [];
+    for (let i = 0; i <= 32; i += 1) {
+      const t = i / 32;
+      const frame2 = frameAt(stemTube.frames, t);
+      const ang = a0 + t * Math.PI * 1.15;
+      const rad = stemRadius(t) * 0.56;
+      pts.push(
+        frame2.p.clone().addScaledVector(frame2.N, Math.cos(ang) * rad).addScaledVector(frame2.B, Math.sin(ang) * rad)
+      );
+    }
+    const bundle = buildCurveTube(new THREE2.CatmullRomCurve3(pts), 28, (t) => lerp(72e-4, 42e-4, t), 5, false);
+    const mesh = tag(new THREE2.Mesh(bundle.geometry, materials.veinStem), "vascular", order.vascular);
+    mesh.userData.vascular = true;
+    layers.vascular.add(mesh);
+  }
+  const thornGeoCache = /* @__PURE__ */ new Map();
+  const thornSpecs = [
+    [0.14, 1.15, 0.2],
+    [0.27, 2.55, 0.16],
+    [0.4, 3.9, 0.22],
+    [0.52, 5.2, 0.15],
+    [0.63, 0.7, 0.17]
+  ];
+  for (const [t, ang, size] of thornSpecs) {
+    const key = size.toFixed(2);
+    if (!thornGeoCache.has(key)) thornGeoCache.set(key, createThornGeometry(size, size * 0.34));
+    const frame2 = frameAt(stemTube.frames, t);
+    const side = frame2.N.clone().multiplyScalar(Math.cos(ang)).addScaledVector(frame2.B, Math.sin(ang)).normalize();
+    const dir = side.clone().addScaledVector(frame2.T, 0.72).normalize();
+    const mesh = tag(new THREE2.Mesh(thornGeoCache.get(key), materials.thorn), "thorns", order.thorns);
+    mesh.position.copy(frame2.p).addScaledVector(side, stemRadius(t) * 0.82);
+    mesh.quaternion.copy(basisQuaternion(dir, frame2.T));
+    mesh.userData.anchorLocal = new THREE2.Vector3(0, size * 0.82, 0);
+    mesh.userData.outLocal = new THREE2.Vector3(0, 0.35, 1).normalize();
+    layers.thorns.add(mesh);
+    buckets.thorns.push(mesh);
+  }
+  buildLeaf({
+    layers,
+    materials,
+    order,
+    buckets,
+    frames: stemTube.frames,
+    stemRadius,
+    t: 0.5,
+    azimuth: 0.22,
+    pitch: 0.46,
+    reach: 1.12,
+    leaflets: [
+      { along: 0.4, side: -1, len: 0.42, spread: 0.62 },
+      { along: 0.4, side: 1, len: 0.42, spread: 0.62 },
+      { along: 0.68, side: -1, len: 0.5, spread: 0.48 },
+      { along: 0.68, side: 1, len: 0.5, spread: 0.48 },
+      { along: 1, side: 0, len: 0.62, spread: 0.08 }
+    ],
+    primary: true
+  });
+  buildLeaf({
+    layers,
+    materials,
+    order,
+    buckets,
+    frames: stemTube.frames,
+    stemRadius,
+    t: 0.34,
+    azimuth: 0.22 + Math.PI * 0.92,
+    pitch: 0.38,
+    reach: 0.82,
+    leaflets: [
+      { along: 0.48, side: -1, len: 0.34, spread: 0.58 },
+      { along: 0.48, side: 1, len: 0.34, spread: 0.58 },
+      { along: 1, side: 0, len: 0.46, spread: 0.06 }
+    ],
+    primary: false
+  });
+  const sprite = new THREE2.Sprite(
+    new THREE2.SpriteMaterial({
+      map: glowTexture(),
+      color: new THREE2.Color("#ffd7ea"),
+      transparent: true,
+      blending: THREE2.AdditiveBlending,
+      depthWrite: false,
+      opacity: 0.8
+    })
+  );
+  sprite.position.set(0, 0.22, 0);
+  sprite.scale.set(0.16, 0.16, 1);
+  sprite.material.opacity = 0.42;
+  sprite.userData.bloom = true;
+  sprite.userData.kind = "glow";
+  sprite.renderOrder = 8;
+  layers.bud.add(sprite);
+  const pool = new THREE2.Mesh(
+    new THREE2.CircleGeometry(0.72, 48),
+    new THREE2.MeshBasicMaterial({
+      color: 7983103,
+      transparent: true,
+      opacity: 0.045,
+      depthWrite: false,
+      blending: THREE2.AdditiveBlending
+    })
+  );
+  pool.rotation.x = -Math.PI / 2;
+  pool.position.y = -1.96;
+  pool.userData.bloom = false;
+  sway.add(pool);
+  addCallouts({ labels: labels2, buckets, frames: stemTube.frames });
+  return { sway, layers, labels: labels2, materials, glow: sprite };
+}
+function buildLeaf({
+  layers,
+  materials,
+  order,
+  buckets,
+  frames,
+  stemRadius,
+  t,
+  azimuth,
+  pitch,
+  reach,
+  leaflets,
+  primary
+}) {
+  const frame2 = frameAt(frames, t);
+  const dir = new THREE2.Vector3(
+    Math.sin(azimuth) * Math.cos(pitch),
+    Math.sin(pitch),
+    Math.cos(azimuth) * Math.cos(pitch)
+  ).normalize();
+  const origin = frame2.p.clone().addScaledVector(dir, stemRadius(t) * 0.3);
+  const upHint = new THREE2.Vector3(-dir.x * 0.15, 1, -dir.z * 0.15).normalize();
+  const normal = new THREE2.Vector3().crossVectors(
+    new THREE2.Vector3().crossVectors(dir, upHint).normalize(),
+    dir
+  );
+  if (normal.y < 0) normal.negate();
+  normal.normalize();
+  const across = new THREE2.Vector3().crossVectors(dir, normal).normalize();
+  const rachis = [];
+  for (let i = 0; i <= 8; i += 1) {
+    const u = i / 8;
+    const p = origin.clone().addScaledVector(dir, u * reach);
+    p.y -= u * u * 0.07;
+    rachis.push(p);
+  }
+  const rachisCurve = new THREE2.CatmullRomCurve3(rachis);
+  const rachisTube = buildCurveTube(rachisCurve, 18, (u) => lerp(0.011, 5e-3, u), 6, false);
+  const petiole = tag(new THREE2.Mesh(rachisTube.geometry, materials.leaf), "leaves", order.leaves);
+  layers.leaves.add(petiole);
+  const petioleVein = buildCurveTube(rachisCurve, 14, (u) => lerp(45e-4, 22e-4, u), 4, false);
+  const veinMesh = tag(new THREE2.Mesh(petioleVein.geometry, materials.veinStem), "vascular", order.vascular);
+  veinMesh.userData.vascular = true;
+  layers.vascular.add(veinMesh);
+  let terminal = null;
+  for (const leaf of leaflets) {
+    const along = rachisCurve.getPointAt(Math.min(0.98, leaf.along));
+    const side = across.clone().multiplyScalar(leaf.side);
+    const tip = dir.clone().addScaledVector(side, leaf.spread * (leaf.side === 0 ? 0.15 : 1)).add(new THREE2.Vector3(0, leaf.side === 0 ? 0.08 : 0.02, 0)).normalize();
+    const base = along.clone().addScaledVector(across, leaf.side * (leaf.side === 0 ? 0 : 0.07));
+    if (leaf.side !== 0) {
+      const stalkPts = [along.clone(), base.clone()];
+      const stalk = buildCurveTube(new THREE2.CatmullRomCurve3(stalkPts), 4, () => 45e-4, 4, false);
+      layers.leaves.add(tag(new THREE2.Mesh(stalk.geometry, materials.leaf), "leaves", order.leaves));
+    }
+    const blade = createBlade({
+      ...leafletShape(leaf.len)
+    });
+    const mesh = tag(new THREE2.Mesh(blade.geometry, materials.leaf), "leaves", order.leaves);
+    mesh.position.copy(base);
+    mesh.quaternion.copy(basisQuaternion(tip, normal));
+    mesh.userData.anchorLocal = blade.anchorLocal;
+    mesh.userData.outLocal = blade.outLocal;
+    layers.leaves.add(mesh);
+    buckets.leaves.push(mesh);
+    const shell = tag(new THREE2.Mesh(shellGeometry(blade.geometry, 35e-4), materials.veinLeaf), "vascular", order.vascular);
+    shell.position.copy(mesh.position);
+    shell.quaternion.copy(mesh.quaternion);
+    shell.userData.vascular = true;
+    layers.vascular.add(shell);
+    mesh.userData.vein = shell;
+    if (leaf.side === 0) terminal = mesh;
+  }
+  if (primary && terminal) terminal.userData.primaryLeaf = true;
+}
+function leafletShape(length) {
+  return {
+    length,
+    width: length * 0.58,
+    arc: 0.38,
+    tipCurl: 0.1,
+    startAngle: 0.18,
+    cup: 0.12,
+    ruffle: 0.01,
+    ruffleFreq: 2,
+    rib: 0.018,
+    teeth: 11,
+    profile: LEAF_PROFILE,
+    rows: 16,
+    cols: 10,
+    anchorT: 0.58
+  };
+}
+function score(mesh, axis) {
+  const v = axis.clone().applyQuaternion(mesh.quaternion).applyAxisAngle(UP, ROSE_YAW);
+  return v.dot(CAM_DIR);
+}
+function addCallouts({ labels: labels2, buckets, frames }) {
+  const outer = [...buckets.outer].sort((a, b) => score(b, new THREE2.Vector3(0, 0, 1)) - score(a, new THREE2.Vector3(0, 0, 1)));
+  const inner = [...buckets.inner].sort((a, b) => score(b, new THREE2.Vector3(0, 0, 1)) - score(a, new THREE2.Vector3(0, 0, 1)));
+  const bud = [...buckets.bud].sort((a, b) => score(b, new THREE2.Vector3(0, 0, 1)) - score(a, new THREE2.Vector3(0, 0, 1)));
+  const sepals = [...buckets.sepals].sort((a, b) => score(b, new THREE2.Vector3(0, 0, 1)) - score(a, new THREE2.Vector3(0, 0, 1)));
+  const thorns = [...buckets.thorns].sort((a, b) => score(b, new THREE2.Vector3(0, 1, 0)) - score(a, new THREE2.Vector3(0, 1, 0)));
+  const leaf = buckets.leaves.find((mesh) => mesh.userData.primaryLeaf) || buckets.leaves[buckets.leaves.length - 1];
+  const radialBias = (mesh, bias, distance, name, layer, anchorLocal) => {
+    const local = anchorLocal || mesh.userData.anchorLocal || new THREE2.Vector3(0, 0.2, 0);
+    const anchor = localPoint(mesh, local);
+    const radial = new THREE2.Vector3(anchor.x, 0, anchor.z);
+    if (radial.lengthSq() < 1e-4) radial.set(0.2, 0, 0.2);
+    radial.normalize().add(bias).normalize();
+    labels2.push({ name, layer, anchor, out: radial, distance });
+  };
+  radialBias(outer[0], new THREE2.Vector3(0.15, 0.95, 0.05), 0.62, "Outer petal", "outer");
+  radialBias(inner[Math.min(2, inner.length - 1)], new THREE2.Vector3(-0.35, 0.9, 0), 0.58, "Inner petal", "inner");
+  if (outer[0].userData.vein) {
+    radialBias(outer[0].userData.vein, new THREE2.Vector3(0.55, 0.45, 0.1), 0.7, "Petal vein", "vascular", outer[0].userData.anchorLocal.clone().multiplyScalar(0.72));
+  }
+  radialBias(bud[0], new THREE2.Vector3(-0.15, 1.2, 0.05), 0.48, "Bud", "bud", new THREE2.Vector3(0, 0.1, 0));
+  radialBias(sepals[0], new THREE2.Vector3(-0.9, 0.05, 0.25), 0.4, "Sepal", "sepals", new THREE2.Vector3(0, 0.12, 0.02));
+  labels2.push({
+    name: "Receptacle",
+    layer: "receptacle",
+    anchor: new THREE2.Vector3(0.06, 0, 0.04),
+    out: new THREE2.Vector3(0.95, 0.08, 0.15).normalize(),
+    distance: 0.58
+  });
+  const stemFrame = frameAt(frames, 0.42);
+  labels2.push({
+    name: "Stem",
+    layer: "stem",
+    anchor: stemFrame.p.clone(),
+    out: new THREE2.Vector3(-1, 0.02, 0.05).normalize(),
+    distance: 0.62
+  });
+  const thorn = thorns[Math.min(2, thorns.length - 1)];
+  const thornTip = localPoint(thorn, thorn.userData.anchorLocal);
+  const thornAway = thornTip.clone().sub(thorn.position);
+  thornAway.y = 0.12;
+  if (thornAway.lengthSq() < 1e-4) thornAway.set(1, 0.1, 0);
+  labels2.push({
+    name: "Thorn",
+    layer: "thorns",
+    anchor: thornTip,
+    out: thornAway.normalize(),
+    distance: 0.42
+  });
+  if (leaf) {
+    radialBias(leaf, new THREE2.Vector3(0.2, 0.45, 0.35), 0.48, "Leaflet", "leaves");
+    if (leaf.userData.vein) {
+      radialBias(leaf.userData.vein, new THREE2.Vector3(0.65, 0.05, 0.35), 0.55, "Leaf vein", "vascular", leaf.userData.anchorLocal);
+    }
+  }
+}
+
+// src/labels.js
+import * as THREE3 from "three";
+var _anchor = new THREE3.Vector3();
+var _head = new THREE3.Vector3();
+var _camDir = new THREE3.Vector3();
+var _out = new THREE3.Vector3();
+var _toCam = new THREE3.Vector3();
+function smoothstep(edge0, edge1, x) {
+  const t = Math.min(1, Math.max(0, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
+function createLabelLayer(sway, specs, camera2) {
+  const svg = document.getElementById("leaders");
+  const root2 = document.getElementById("labels");
+  const nodes = specs.map((spec) => {
+    const anchor = new THREE3.Object3D();
+    anchor.position.copy(spec.anchor);
+    sway.add(anchor);
+    const head = new THREE3.Object3D();
+    const out = spec.out.clone();
+    if (out.lengthSq() < 1e-6) out.set(0, 1, 0);
+    out.normalize();
+    head.position.copy(spec.anchor).addScaledVector(out, spec.distance);
+    sway.add(head);
+    const el = document.createElement("div");
+    el.className = "callout";
+    el.textContent = spec.name;
+    root2.appendChild(el);
+    const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+    svg.appendChild(line);
+    const dot = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    dot.setAttribute("r", "1.7");
+    svg.appendChild(dot);
+    return {
+      layer: spec.layer,
+      anchor,
+      head,
+      el,
+      line,
+      dot,
+      fade: 0,
+      x: 0,
+      y: 0,
+      homeX: 0,
+      homeY: 0,
+      ax: 0,
+      ay: 0,
+      show: false
+    };
+  });
+  let enabled = true;
+  function resize2() {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
+  }
+  function hideNode(node) {
+    node.el.style.opacity = "0";
+    node.line.setAttribute("stroke-opacity", "0");
+    node.dot.setAttribute("fill-opacity", "0");
+  }
+  function update(layerOn2) {
+    resize2();
+    if (!enabled) {
+      nodes.forEach(hideNode);
+      return;
+    }
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    camera2.getWorldDirection(_camDir);
+    const panelEl = document.getElementById("panel");
+    const panel = panelEl && !panelEl.hidden ? panelEl.getBoundingClientRect() : null;
+    const hideUi = document.body.classList.contains("hide-ui");
+    for (const node of nodes) {
+      node.anchor.getWorldPosition(_anchor);
+      node.head.getWorldPosition(_head);
+      _out.copy(_head).sub(_anchor);
+      const reach = _out.length();
+      if (reach > 1e-5) _out.multiplyScalar(1 / reach);
+      _toCam.copy(camera2.position).sub(_anchor).normalize();
+      const inFront = _anchor.clone().sub(camera2.position).dot(_camDir) > 0.05;
+      const facing = _out.dot(_toCam);
+      const layerOk = layerOn2(node.layer);
+      const target = inFront && layerOk ? smoothstep(-0.08, 0.42, facing) : 0;
+      node.fade += (target - node.fade) * 0.18;
+      node.show = node.fade > 0.04 && target > 0.02;
+      const ndcA = _anchor.clone().project(camera2);
+      const ndcH = _head.clone().project(camera2);
+      node.ax = (ndcA.x * 0.5 + 0.5) * w;
+      node.ay = (-ndcA.y * 0.5 + 0.5) * h;
+      node.homeX = (ndcH.x * 0.5 + 0.5) * w;
+      node.homeY = (-ndcH.y * 0.5 + 0.5) * h;
+      node.x = node.homeX;
+      node.y = node.homeY;
+    }
+    const active = nodes.filter((n) => n.show);
+    for (let pass = 0; pass < 10; pass += 1) {
+      for (let i = 0; i < active.length; i += 1) {
+        for (let j = i + 1; j < active.length; j += 1) {
+          const a = active[i];
+          const b = active[j];
+          const dx0 = b.x - a.x;
+          const dy0 = b.y - a.y;
+          const nx = dx0 / 92;
+          const ny = dy0 / 22;
+          const d = Math.hypot(nx, ny) || 1e-4;
+          if (d < 1) {
+            const push = (1 - d) * 0.55;
+            const dist = Math.hypot(dx0, dy0) || 1;
+            const dx = dx0 / dist;
+            const dy = dy0 / dist;
+            a.x -= dx * push * 92;
+            a.y -= dy * push * 22;
+            b.x += dx * push * 92;
+            b.y += dy * push * 22;
+          }
+        }
+      }
+      for (const node of active) {
+        node.x += (node.homeX - node.x) * 0.12;
+        node.y += (node.homeY - node.y) * 0.12;
+        const driftX = node.x - node.homeX;
+        const driftY = node.y - node.homeY;
+        const drift = Math.hypot(driftX, driftY);
+        if (drift > 70) {
+          node.x = node.homeX + driftX / drift * 70;
+          node.y = node.homeY + driftY / drift * 70;
+        }
+        node.x = Math.min(w - 16, Math.max(16, node.x));
+        node.y = Math.min(h - 16, Math.max(16, node.y));
+        if (!hideUi && panel && panel.width > 0) {
+          const boxL = node.x - 120;
+          const boxR = node.x + 120;
+          const boxT = node.y - 14;
+          const boxB = node.y + 14;
+          const overlaps = boxR > panel.left && boxL < panel.right && boxB > panel.top && boxT < panel.bottom;
+          if (overlaps) node.x = Math.min(node.x, panel.left - 18);
+        }
+      }
+    }
+    for (const node of nodes) {
+      if (!node.show) {
+        hideNode(node);
+        continue;
+      }
+      const opacity = Math.max(0, Math.min(1, node.fade));
+      const side = node.x >= node.ax ? 1 : -1;
+      node.el.style.opacity = opacity.toFixed(3);
+      node.el.style.left = `${node.x}px`;
+      node.el.style.top = `${node.y}px`;
+      node.el.style.transform = side > 0 ? "translate(10px, -50%)" : "translate(calc(-100% - 10px), -50%)";
+      const dx = node.x - node.ax;
+      const dy = node.y - node.ay;
+      const len = Math.hypot(dx, dy) || 1;
+      const gap = 12;
+      const x2 = node.x - dx / len * gap * (side > 0 ? 0.2 : 1);
+      const y2 = node.y - dy / len * gap;
+      node.line.setAttribute("x1", node.ax.toFixed(1));
+      node.line.setAttribute("y1", node.ay.toFixed(1));
+      node.line.setAttribute("x2", x2.toFixed(1));
+      node.line.setAttribute("y2", y2.toFixed(1));
+      node.line.setAttribute("stroke", "rgba(255,255,255,0.82)");
+      node.line.setAttribute("stroke-width", "1");
+      node.line.setAttribute("stroke-opacity", opacity.toFixed(3));
+      node.dot.setAttribute("cx", node.ax.toFixed(1));
+      node.dot.setAttribute("cy", node.ay.toFixed(1));
+      node.dot.setAttribute("fill", "white");
+      node.dot.setAttribute("fill-opacity", opacity.toFixed(3));
+    }
+  }
+  return {
+    update,
+    setEnabled(value) {
+      enabled = value;
+      if (!value) nodes.forEach(hideNode);
+    }
+  };
+}
+
+// src/hand.js
+var VISION_ESM = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/+esm";
+var VISION_WASM = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/wasm";
+var HAND_MODEL = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
+function cameraError(err) {
+  const name = err?.name || "";
+  if (name === "NotAllowedError" || name === "PermissionDeniedError") {
+    return new Error("Camera permission was denied. Allow the camera for this site, then tap Camera again.");
+  }
+  if (window.isSecureContext === false) {
+    return new Error("The camera needs a secure page. Open this site with https, not http.");
+  }
+  if (name === "NotFoundError" || name === "DevicesNotFoundError") {
+    return new Error("No camera was found on this device.");
+  }
+  if (name === "NotReadableError" || name === "TrackStartError") {
+    return new Error("The camera is in use by another app.");
+  }
+  if (name === "SecurityError" || !navigator.mediaDevices?.getUserMedia) {
+    return new Error("This browser blocked the camera. Use Chrome or Safari on https.");
+  }
+  return new Error("Could not start the camera. The studio view is still here.");
+}
+async function openStream() {
+  if (!navigator.mediaDevices?.getUserMedia) throw cameraError({ name: "SecurityError" });
+  const attempts = [
+    { audio: false, video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } } },
+    { audio: false, video: true }
+  ];
+  let last = null;
+  for (let i = 0; i < attempts.length; i += 1) {
+    try {
+      return await navigator.mediaDevices.getUserMedia(attempts[i]);
+    } catch (err) {
+      last = err;
+      const retryable = err?.name === "OverconstrainedError" || err?.name === "NotFoundError" || err?.name === "ConstraintNotSatisfiedError";
+      if (!retryable || i === attempts.length - 1) throw cameraError(err);
+    }
+  }
+  throw cameraError(last);
+}
+async function createLandmarker() {
+  const { HandLandmarker, FilesetResolver } = await import(VISION_ESM);
+  const fileset = await FilesetResolver.forVisionTasks(VISION_WASM);
+  const base = {
+    modelAssetPath: HAND_MODEL
+  };
+  const options = {
+    runningMode: "VIDEO",
+    numHands: 1,
+    minHandDetectionConfidence: 0.55,
+    minHandPresenceConfidence: 0.5,
+    minTrackingConfidence: 0.5
+  };
+  try {
+    return await HandLandmarker.createFromOptions(fileset, {
+      ...options,
+      baseOptions: { ...base, delegate: "GPU" }
+    });
+  } catch {
+    return await HandLandmarker.createFromOptions(fileset, {
+      ...options,
+      baseOptions: { ...base, delegate: "CPU" }
+    });
+  }
+}
+function createHandController() {
+  const video = document.createElement("video");
+  video.playsInline = true;
+  video.muted = true;
+  video.autoplay = true;
+  video.setAttribute("playsinline", "");
+  video.setAttribute("webkit-playsinline", "");
+  video.style.cssText = "position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;left:0;top:0";
+  document.body.appendChild(video);
+  let stream = null;
+  let landmarker = null;
+  let landmarkerPromise = null;
+  let active = false;
+  let tracking = false;
+  let modelError = null;
+  let lastVideoTime = -1;
+  let lastTs = -1;
+  function nextTimestamp() {
+    let ts = Math.round(performance.now());
+    if (ts <= lastTs) ts = lastTs + 1;
+    lastTs = ts;
+    return ts;
+  }
+  async function ensureModel() {
+    if (landmarker) return landmarker;
+    if (!landmarkerPromise) {
+      landmarkerPromise = createLandmarker().then((marker) => {
+        landmarker = marker;
+        modelError = null;
+        return marker;
+      }).catch((err) => {
+        landmarkerPromise = null;
+        modelError = err;
+        throw err;
+      });
+    }
+    return landmarkerPromise;
+  }
+  async function start() {
+    if (active) return { tracking };
+    const cam = openStream();
+    const model = ensureModel().catch((err) => err);
+    let opened;
+    try {
+      opened = await cam;
+    } catch (err) {
+      throw err;
+    }
+    stream = opened;
+    video.srcObject = stream;
+    await video.play();
+    active = true;
+    const modelResult = await model;
+    tracking = Boolean(landmarker) && !(modelResult instanceof Error);
+    if (!tracking) modelError = modelResult instanceof Error ? modelResult : modelError;
+    return { tracking, modelError };
+  }
+  function stop() {
+    active = false;
+    tracking = false;
+    lastVideoTime = -1;
+    if (stream) {
+      for (const track of stream.getTracks()) track.stop();
+      stream = null;
+    }
+    video.srcObject = null;
+  }
+  function sample() {
+    if (!active || !landmarker || video.readyState < 2 || !video.videoWidth) return null;
+    if (video.currentTime === lastVideoTime) return null;
+    lastVideoTime = video.currentTime;
+    try {
+      const result = landmarker.detectForVideo(video, nextTimestamp());
+      const hand2 = result?.landmarks?.[0];
+      if (!hand2 || hand2.length < 21) return { points: null, width: video.videoWidth, height: video.videoHeight };
+      return {
+        points: hand2.map((p) => ({ x: p.x, y: p.y, z: p.z })),
+        width: video.videoWidth,
+        height: video.videoHeight
+      };
+    } catch {
+      return null;
+    }
+  }
+  return {
+    video,
+    start,
+    stop,
+    sample,
+    get active() {
+      return active;
+    },
+    get tracking() {
+      return tracking && active;
+    }
+  };
+}
+
+// src/main.js
+var params = new URLSearchParams(location.search);
+var reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+var HOME = {
+  pos: new THREE4.Vector3(2.05, 0.72, 5.15),
+  target: new THREE4.Vector3(0, -0.22, 0),
+  fov: 30
+};
+var SHOTS = {
+  top: { pos: [0.2, 5.1, 0.15], target: [0, 0.2, 0] },
+  side: { pos: [5.6, 0.25, 0.15], target: [0, -0.15, 0] },
+  close: { pos: [1.25, 0.95, 2.35], target: [0, 0.32, 0] }
+};
+var canvas = document.getElementById("view");
+var renderer = new THREE4.WebGLRenderer({
+  canvas,
+  antialias: false,
+  alpha: false,
+  powerPreference: "high-performance"
+});
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+renderer.setClearColor(329483, 1);
+renderer.outputColorSpace = THREE4.SRGBColorSpace;
+renderer.toneMapping = THREE4.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.02;
+renderer.autoClear = true;
+var scene = new THREE4.Scene();
+var camera = new THREE4.PerspectiveCamera(HOME.fov, 1, 0.08, 80);
+camera.position.copy(HOME.pos);
+var controls = new OrbitControls(camera, canvas);
+controls.target.copy(HOME.target);
+controls.enableDamping = true;
+controls.dampingFactor = 0.06;
+controls.autoRotate = !reduceMotion && !params.has("still");
+controls.autoRotateSpeed = 0.55;
+controls.minDistance = 1.6;
+controls.maxDistance = 12;
+controls.minPolarAngle = 0.12;
+controls.maxPolarAngle = Math.PI * 0.92;
+controls.update();
+var rose = buildRose();
+rose.sway.rotation.y = ROSE_YAW;
+var root = new THREE4.Group();
+root.add(rose.sway);
+scene.add(root);
+var backdrop = new THREE4.Mesh(
+  new THREE4.PlaneGeometry(1, 1),
+  new THREE4.ShaderMaterial({
+    depthTest: true,
+    depthWrite: true,
+    uniforms: {
+      uResolution: { value: new THREE4.Vector2(1, 1) },
+      uUseVideo: { value: 0 },
+      uMap: { value: null },
+      uCover: { value: new THREE4.Vector2(1, 1) }
+    },
+    vertexShader: (
+      /* glsl */
+      `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `
+    ),
+    fragmentShader: (
+      /* glsl */
+      `
+      precision highp float;
+      uniform vec2 uResolution;
+      uniform float uUseVideo;
+      uniform sampler2D uMap;
+      uniform vec2 uCover;
+      void main() {
+        vec2 screenUv = gl_FragCoord.xy / uResolution;
+        if (uUseVideo > 0.5) {
+          vec2 uv = vec2(1.0 - screenUv.x, screenUv.y);
+          uv = (uv - 0.5) * uCover + 0.5;
+          gl_FragColor = vec4(texture2D(uMap, uv).rgb, 1.0);
+        } else {
+          vec2 p = screenUv * 2.0 - 1.0;
+          p.x *= uResolution.x / max(uResolution.y, 1.0);
+          float d = length(p - vec2(0.18, 0.12));
+          vec3 col = mix(vec3(0.075, 0.12, 0.17), vec3(0.012, 0.016, 0.024), smoothstep(0.05, 1.15, d));
+          col += vec3(0.03, 0.07, 0.1) * smoothstep(0.9, 0.0, d);
+          gl_FragColor = vec4(col, 1.0);
+        }
+      }
+    `
+    )
+  })
+);
+backdrop.userData.bloom = false;
+backdrop.frustumCulled = false;
+backdrop.renderOrder = -10;
+backdrop.position.set(0, 0, -6.2);
+camera.add(backdrop);
+scene.add(camera);
+var hand = createHandController();
+var videoTexture = new THREE4.VideoTexture(hand.video);
+videoTexture.colorSpace = THREE4.SRGBColorSpace;
+videoTexture.minFilter = THREE4.LinearFilter;
+videoTexture.magFilter = THREE4.LinearFilter;
+videoTexture.generateMipmaps = false;
+backdrop.material.uniforms.uMap.value = videoTexture;
+var labels = createLabelLayer(rose.sway, rose.labels, camera);
+var state = {
+  webcam: false,
+  lens: true,
+  labels: params.get("labels") !== "0",
+  autoRotate: controls.autoRotate,
+  size: 1,
+  height: 0,
+  glow: 0.5,
+  opacity: 1,
+  hue: 0,
+  handSeenAt: -1,
+  lostFor: 0
+};
+var layerOn = {};
+document.querySelectorAll("[data-layer]").forEach((input) => {
+  layerOn[input.dataset.layer] = input.checked;
+  input.addEventListener("change", () => {
+    layerOn[input.dataset.layer] = input.checked;
+    rose.layers[input.dataset.layer].visible = input.checked;
+  });
+});
+var PART_MATS = {
+  outer: ["outer"],
+  inner: ["inner"],
+  bud: ["bud"],
+  sepals: ["sepal"],
+  receptacle: ["receptacle"],
+  stem: ["stem"],
+  thorns: ["thorn"],
+  leaves: ["leaf"],
+  vascular: ["veinPetal", "veinLeaf", "veinStem"]
+};
+var PART_IDS = Object.keys(PART_MATS);
+var solidity = Object.fromEntries(PART_IDS.map((id) => [id, 0]));
+var selected = /* @__PURE__ */ new Set();
+var hoveredPart = null;
+function materialsFor(part) {
+  return PART_MATS[part].map((key) => rose.materials[key]);
+}
+function solidWord(value) {
+  if (value <= 5e-3) return "Glass";
+  if (value >= 0.995) return "Solid";
+  return value.toFixed(2);
+}
+function lensLive() {
+  return state.webcam && state.lens;
+}
+function applyPartMaterial(part) {
+  const value = solidity[part];
+  const full = value >= 0.985;
+  const highlight = selected.has(part) ? 1 : hoveredPart === part ? 0.55 : 0;
+  for (const material of materialsFor(part)) {
+    material.uniforms.uSolid.value = value;
+    material.uniforms.uHighlight.value = highlight;
+    const patternVein = material.userData.glassMode === 1;
+    const opaque = full && !patternVein && !lensLive();
+    const blending = material.userData.glassMode > 0 && !full ? material.userData.baseBlending : THREE4.NormalBlending;
+    const sig = `${opaque ? 0 : 1}|${opaque ? 1 : 0}|${blending}`;
+    if (material.userData.flagSig !== sig) {
+      material.transparent = !opaque;
+      material.depthWrite = opaque;
+      material.blending = blending;
+      material.needsUpdate = true;
+      material.userData.flagSig = sig;
+    }
+  }
+}
+function refreshSolidity() {
+  for (const part of PART_IDS) applyPartMaterial(part);
+}
+function syncSolidUi() {
+  const names = {
+    outer: "Outer petals",
+    inner: "Inner petals",
+    bud: "Bud",
+    sepals: "Sepals",
+    receptacle: "Receptacle",
+    stem: "Stem",
+    thorns: "Thorns",
+    leaves: "Leaves",
+    vascular: "Vascular"
+  };
+  document.querySelectorAll("[data-part]").forEach((row) => {
+    row.classList.toggle("is-selected", selected.has(row.dataset.part));
+    row.classList.toggle("is-hot", hoveredPart === row.dataset.part && !selected.has(row.dataset.part));
+  });
+  const note = document.getElementById("solid-target");
+  const slider = document.getElementById("solidity");
+  const readout = document.getElementById("solidity-val");
+  const chosen = [...selected];
+  if (!chosen.length) {
+    note.textContent = "Click a part, or its name";
+    slider.disabled = true;
+    slider.value = "0";
+    readout.textContent = "Glass";
+  } else {
+    note.textContent = chosen.map((id) => names[id]).join(", ");
+    slider.disabled = false;
+    const values = chosen.map((id) => solidity[id]);
+    const same = values.every((v) => Math.abs(v - values[0]) < 1e-3);
+    const shown = same ? values[0] : values.reduce((a, b) => a + b, 0) / values.length;
+    slider.value = String(shown);
+    readout.textContent = same ? solidWord(shown) : "Mixed";
+  }
+  const allValues = PART_IDS.map((id) => solidity[id]);
+  const globalSame = allValues.every((v) => Math.abs(v - allValues[0]) < 1e-3);
+  const globalSlider = document.getElementById("solidity-all");
+  const globalRead = document.getElementById("solidity-all-val");
+  if (globalSlider && globalSame) {
+    globalSlider.value = String(allValues[0]);
+    globalRead.textContent = solidWord(allValues[0]);
+  } else if (globalRead && !globalSame) {
+    globalRead.textContent = "Mixed";
+  }
+}
+function togglePart(part) {
+  if (!PART_MATS[part]) return;
+  if (selected.has(part)) selected.delete(part);
+  else selected.add(part);
+  refreshSolidity();
+  syncSolidUi();
+}
+function setSolidity(parts, value) {
+  const next = Math.min(1, Math.max(0, value));
+  for (const part of parts) solidity[part] = next;
+  refreshSolidity();
+  syncSolidUi();
+}
+var raycaster = new THREE4.Raycaster();
+var pointer = new THREE4.Vector2();
+var pointerDown = null;
+var pointerDragged = false;
+function partFromHit(hit) {
+  let node = hit.object;
+  while (node) {
+    const kind = node.userData?.kind;
+    if (kind === "glow") return "bud";
+    if (PART_MATS[kind]) return kind;
+    node = node.parent;
+  }
+  return null;
+}
+function pickPart(event) {
+  const rect = canvas.getBoundingClientRect();
+  pointer.x = (event.clientX - rect.left) / rect.width * 2 - 1;
+  pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+  raycaster.setFromCamera(pointer, camera);
+  const hits = raycaster.intersectObject(rose.sway, true);
+  for (const hit of hits) {
+    const part = partFromHit(hit);
+    if (part && layerOn[part] !== false) return part;
+  }
+  return null;
+}
+function hoverPick(event) {
+  if (event.target !== canvas) {
+    if (hoveredPart) {
+      hoveredPart = null;
+      refreshSolidity();
+      syncSolidUi();
+      canvas.style.cursor = "";
+    }
+    return;
+  }
+  const part = pointerDown ? null : pickPart(event);
+  if (part === hoveredPart) return;
+  hoveredPart = part;
+  refreshSolidity();
+  syncSolidUi();
+  canvas.style.cursor = part ? "pointer" : "";
+}
+var dust = createDust();
+scene.add(dust.points);
+var bloomPass = null;
+var bloomComposer = null;
+var finalComposer = null;
+var mixPass = null;
+var usePost = true;
+try {
+  const size = new THREE4.Vector2(window.innerWidth, window.innerHeight);
+  bloomPass = new UnrealBloomPass(size, state.glow, 0.4, 0.88);
+  bloomComposer = new EffectComposer(renderer);
+  bloomComposer.renderToScreen = false;
+  bloomComposer.addPass(new RenderPass(scene, camera));
+  bloomComposer.addPass(bloomPass);
+  mixPass = new ShaderPass(
+    new THREE4.ShaderMaterial({
+      uniforms: {
+        baseTexture: { value: null },
+        bloomTexture: { value: null }
+      },
+      vertexShader: (
+        /* glsl */
+        `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `
+      ),
+      fragmentShader: (
+        /* glsl */
+        `
+        uniform sampler2D baseTexture;
+        uniform sampler2D bloomTexture;
+        varying vec2 vUv;
+        void main() {
+          vec4 base = texture2D(baseTexture, vUv);
+          vec4 bloom = texture2D(bloomTexture, vUv);
+          gl_FragColor = vec4(base.rgb + bloom.rgb, 1.0);
+        }
+      `
+      )
+    }),
+    "baseTexture"
+  );
+  finalComposer = new EffectComposer(renderer);
+  finalComposer.addPass(new RenderPass(scene, camera));
+  finalComposer.addPass(mixPass);
+  finalComposer.addPass(new OutputPass());
+} catch (err) {
+  console.warn(err);
+  usePost = false;
+}
+var darkMaterial = new THREE4.MeshBasicMaterial({ color: 0 });
+var darkPoints = new THREE4.PointsMaterial({ color: 0 });
+var darkSprite = new THREE4.SpriteMaterial({ color: 0 });
+var savedMaterials = [];
+function darkenNonBloom(obj) {
+  if (!obj.isMesh && !obj.isPoints && !obj.isSprite) return;
+  if (obj.userData.bloom) return;
+  savedMaterials.push([obj, obj.material]);
+  if (obj.isSprite) obj.material = darkSprite;
+  else if (obj.isPoints) obj.material = darkPoints;
+  else obj.material = darkMaterial;
+}
+function restoreMaterials() {
+  for (const [obj, material] of savedMaterials) obj.material = material;
+  savedMaterials.length = 0;
+}
+var clock = new THREE4.Clock();
+var savedPos = new THREE4.Vector3();
+var savedTarget = new THREE4.Vector3();
+var targetPos = new THREE4.Vector3();
+var targetQuat = new THREE4.Quaternion();
+var camForward = new THREE4.Vector3();
+var ndcScratch = new THREE4.Vector3();
+var targetScale = 1;
+var handActive = false;
+var toastTimer = 0;
+var booted = false;
+function showToast(message, ms) {
+  const toast = document.getElementById("toast");
+  toast.textContent = message;
+  toast.classList.add("is-on");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toast.classList.remove("is-on"), ms == null ? 4600 : ms);
+}
+function bindPanel() {
+  const toggle = document.getElementById("panel-toggle");
+  const panel = document.getElementById("panel");
+  const setOpen = (open) => {
+    document.body.classList.toggle("panel-open", open);
+    if (toggle) toggle.setAttribute("aria-expanded", open ? "true" : "false");
+    if (panel) panel.hidden = !open;
+  };
+  setOpen(false);
+  toggle?.addEventListener("click", () => {
+    setOpen(!document.body.classList.contains("panel-open"));
+  });
+  window.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") setOpen(false);
+  });
+}
+function setStatus(text) {
+  const el = document.getElementById("fit-status");
+  if (el) el.textContent = text;
+}
+var drawingSize = new THREE4.Vector2();
+function fitBackdrop() {
+  const dist = 6.2;
+  const height = 2 * Math.tan(THREE4.MathUtils.degToRad(camera.fov * 0.5)) * dist;
+  const width = height * camera.aspect;
+  backdrop.scale.set(width * 1.08, height * 1.08, 1);
+  const viewAspect = window.innerWidth / Math.max(window.innerHeight, 1);
+  const vidAspect = hand.video.videoWidth && hand.video.videoHeight ? hand.video.videoWidth / hand.video.videoHeight : 16 / 9;
+  const cover = backdrop.material.uniforms.uCover.value;
+  if (viewAspect > vidAspect) {
+    cover.set(1, vidAspect / viewAspect);
+  } else {
+    cover.set(viewAspect / vidAspect, 1);
+  }
+  renderer.getDrawingBufferSize(drawingSize);
+  backdrop.material.uniforms.uResolution.value.copy(drawingSize);
+}
+function resize() {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  camera.aspect = w / Math.max(h, 1);
+  camera.updateProjectionMatrix();
+  renderer.setSize(w, h);
+  bloomComposer?.setSize(w, h);
+  finalComposer?.setSize(w, h);
+  fitBackdrop();
+}
+function applyLook() {
+  const { shared } = rose.materials;
+  shared.uGlow.value = 0.72 + state.glow * 0.4;
+  shared.uOpacity.value = state.opacity;
+  shared.uHue.value = THREE4.MathUtils.degToRad(state.hue);
+  if (bloomPass) bloomPass.strength = state.glow;
+  const hsl = { h: 0, s: 0, l: 0 };
+  rose.glow.material.color.set("#ffd4ea").getHSL(hsl);
+  hsl.h = (hsl.h + state.hue / 360 + 1) % 1;
+  rose.glow.material.color.setHSL(hsl.h, hsl.s, hsl.l);
+}
+function applyStudioRoot() {
+  root.position.set(0, state.height, 0);
+  root.quaternion.identity();
+  root.scale.setScalar(state.size);
+}
+function goHome() {
+  camera.position.copy(HOME.pos);
+  controls.target.copy(HOME.target);
+  controls.update();
+}
+function landmarkToScreen(point) {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  const cover = backdrop.material.uniforms.uCover.value;
+  const texU = point.x;
+  const texV = 1 - point.y;
+  const mirroredX = (texU - 0.5) / cover.x + 0.5;
+  const mirroredY = (texV - 0.5) / cover.y + 0.5;
+  return {
+    x: (1 - mirroredX) * w,
+    y: (1 - mirroredY) * h
+  };
+}
+function screenToWorld(screen, distance) {
+  const ndcX = screen.x / window.innerWidth * 2 - 1;
+  const ndcY = -(screen.y / window.innerHeight) * 2 + 1;
+  ndcScratch.set(ndcX, ndcY, 0.5).unproject(camera);
+  const dir = ndcScratch.sub(camera.position).normalize();
+  return camera.position.clone().add(dir.multiplyScalar(distance));
+}
+function updateHand(dt, time) {
+  const sample = state.webcam ? hand.sample() : null;
+  const lensEl = document.getElementById("lens");
+  if (state.webcam) fitBackdrop();
+  if (!state.webcam) {
+    handActive = false;
+    lensEl.classList.remove("is-on");
+    rose.materials.shared.uLensMode.value = 0;
+    applyStudioRoot();
+    return;
+  }
+  if (sample?.points) {
+    state.handSeenAt = time;
+    state.lostFor = 0;
+    handActive = true;
+    const pts = sample.points;
+    const distanceFor = (p) => 3.15 + THREE4.MathUtils.clamp(p.z, -0.18, 0.18) * 1.5;
+    const worldAt = (index) => screenToWorld(landmarkToScreen(pts[index]), distanceFor(pts[index]));
+    const wrist = worldAt(0);
+    const indexM = worldAt(5);
+    const middle = worldAt(9);
+    const ring = worldAt(13);
+    const pinky = worldAt(17);
+    const palm = wrist.clone().add(indexM).add(middle).add(ring).add(pinky).multiplyScalar(0.2);
+    palm.add(middle.clone().sub(wrist).multiplyScalar(0.2));
+    let yAxis = middle.clone().sub(wrist);
+    if (yAxis.lengthSq() < 1e-6) yAxis = new THREE4.Vector3(0, 1, 0);
+    yAxis.normalize();
+    let xAxis = pinky.clone().sub(indexM);
+    xAxis.addScaledVector(yAxis, -xAxis.dot(yAxis));
+    if (xAxis.lengthSq() < 1e-6) xAxis = new THREE4.Vector3(1, 0, 0);
+    xAxis.normalize();
+    let zAxis = new THREE4.Vector3().crossVectors(xAxis, yAxis).normalize();
+    camera.getWorldDirection(camForward);
+    if (zAxis.dot(camForward) > 0) {
+      xAxis.negate();
+      zAxis.negate();
+    }
+    targetQuat.setFromRotationMatrix(new THREE4.Matrix4().makeBasis(xAxis, yAxis, zAxis));
+    const px = Math.hypot((pts[0].x - pts[9].x) * sample.width, (pts[0].y - pts[9].y) * sample.height);
+    const fraction = px / Math.max(sample.height, 1);
+    targetScale = THREE4.MathUtils.clamp(fraction / 0.26, 0.42, 1.8) * state.size * 0.4;
+    targetPos.copy(palm);
+    targetPos.addScaledVector(yAxis, 0.08 * targetScale);
+    targetPos.addScaledVector(camForward, -0.16);
+    targetPos.y += state.height;
+    const tip = landmarkToScreen(pts[8]);
+    const lensWorld = screenToWorld(tip, palm.distanceTo(camera.position));
+    rose.materials.shared.uLensPos.value.copy(lensWorld);
+    const radius = Math.max(0.18, targetScale * 0.85);
+    rose.materials.shared.uLensRadius.value = radius;
+    rose.materials.shared.uLensMode.value = state.lens ? 1 : 0;
+    if (state.lens) {
+      const edge = lensWorld.clone();
+      edge.x += radius;
+      const centerNdc = lensWorld.clone().project(camera);
+      const edgeNdc = edge.project(camera);
+      const pxRadius = Math.abs(edgeNdc.x - centerNdc.x) * window.innerWidth * 0.5;
+      lensEl.style.left = `${tip.x}px`;
+      lensEl.style.top = `${tip.y}px`;
+      lensEl.style.width = `${Math.max(36, pxRadius * 2)}px`;
+      lensEl.style.height = `${Math.max(36, pxRadius * 2)}px`;
+      lensEl.classList.add("is-on");
+    } else {
+      lensEl.classList.remove("is-on");
+    }
+    setStatus("Tracking");
+  } else if (handActive && time - state.handSeenAt < 0.45) {
+  } else {
+    state.lostFor += dt;
+    handActive = false;
+    lensEl.classList.remove("is-on");
+    rose.materials.shared.uLensMode.value = 0;
+    camera.getWorldDirection(camForward);
+    targetPos.copy(camera.position).addScaledVector(camForward, 3.05);
+    targetPos.y += state.height * 0.25;
+    targetQuat.identity();
+    targetScale = state.size * 0.42;
+    if (hand.tracking) setStatus(state.lostFor > 0.2 ? "Show your palm" : "Tracking");
+  }
+  const kp = 1 - Math.exp(-10 * dt);
+  const kr = 1 - Math.exp(-7 * dt);
+  root.position.lerp(targetPos, kp);
+  root.quaternion.slerp(targetQuat, kr);
+  const scale = THREE4.MathUtils.damp(root.scale.x || targetScale, targetScale, 8, dt);
+  root.scale.setScalar(scale);
+}
+function updateMotion(time) {
+  const amp = (state.webcam ? 0.35 : 1) * (reduceMotion || params.has("still") ? 0 : 1);
+  const breathe = 1 + Math.sin(time * 0.85) * 0.012 * amp;
+  rose.sway.scale.setScalar(breathe);
+  rose.sway.rotation.y = ROSE_YAW + (state.webcam ? 0 : 0);
+  rose.sway.rotation.z = Math.sin(time * 0.48) * 0.03 * amp;
+  rose.sway.rotation.x = Math.cos(time * 0.36) * 0.016 * amp;
+  rose.sway.position.y = Math.sin(time * 0.85) * 0.018 * amp;
+  rose.materials.shared.uTime.value = time;
+  rose.materials.shared.uLightDir.value.set(
+    0.28 + Math.sin(time * 0.33) * 0.42,
+    0.84,
+    0.5 + Math.cos(time * 0.27) * 0.32
+  ).normalize();
+  dust.update(time);
+}
+function renderFrame() {
+  if (!usePost || !bloomComposer || !finalComposer) {
+    renderer.render(scene, camera);
+    return;
+  }
+  try {
+    scene.traverse(darkenNonBloom);
+    bloomComposer.render();
+    restoreMaterials();
+    const bloomTex = bloomPass.renderTargetsHorizontal?.[0]?.texture;
+    if (bloomTex) mixPass.uniforms.bloomTexture.value = bloomTex;
+    finalComposer.render();
+  } catch (err) {
+    console.warn(err);
+    restoreMaterials();
+    usePost = false;
+    renderer.render(scene, camera);
+  }
+}
+function frame() {
+  requestAnimationFrame(frame);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  const time = clock.elapsedTime + (Number(params.get("t")) || 0);
+  if (!state.webcam) controls.update();
+  updateMotion(time);
+  updateHand(dt, time);
+  labels.update((name) => layerOn[name] !== false);
+  renderFrame();
+  if (!booted) {
+    booted = true;
+    requestAnimationFrame(() => {
+      const boot = document.getElementById("boot");
+      boot?.classList.add("is-done");
+      setTimeout(() => boot?.remove(), 900);
+    });
+  }
+}
+function bindUi() {
+  document.querySelectorAll(".tab").forEach((tab) => {
+    tab.addEventListener("click", () => {
+      document.querySelectorAll(".tab").forEach((el) => {
+        const on = el === tab;
+        el.classList.toggle("is-on", on);
+        el.setAttribute("aria-selected", on ? "true" : "false");
+      });
+      document.querySelectorAll(".tab-page").forEach((page) => {
+        page.classList.toggle("is-on", page.id === `page-${tab.dataset.tab}`);
+      });
+    });
+  });
+  const bindRange = (id, format, apply) => {
+    const input = document.getElementById(id);
+    const val = document.getElementById(`${id}-val`);
+    const sync = () => {
+      const value = Number(input.value);
+      if (val) val.textContent = format(value);
+      apply(value);
+    };
+    input.addEventListener("input", sync);
+    sync();
+  };
+  bindRange("glow", (v) => v.toFixed(2), (v) => {
+    state.glow = v;
+    applyLook();
+  });
+  bindRange("opacity", (v) => v.toFixed(2), (v) => {
+    state.opacity = v;
+    applyLook();
+  });
+  bindRange("hue", (v) => `${v > 0 ? "+" : ""}${v}\xB0`, (v) => {
+    state.hue = v;
+    applyLook();
+  });
+  bindRange("size", (v) => v.toFixed(2), (v) => {
+    state.size = v;
+  });
+  bindRange("height", (v) => `${v > 0 ? "+" : ""}${v.toFixed(2)}`, (v) => {
+    state.height = v;
+  });
+  const labelsToggle = document.getElementById("labels-toggle");
+  labelsToggle.checked = state.labels;
+  labels.setEnabled(state.labels);
+  labelsToggle.addEventListener("change", () => {
+    state.labels = labelsToggle.checked;
+    labels.setEnabled(state.labels);
+  });
+  const spinToggle = document.getElementById("spin-toggle");
+  spinToggle.checked = state.autoRotate;
+  if (reduceMotion || params.has("still")) {
+    spinToggle.checked = false;
+    state.autoRotate = false;
+    controls.autoRotate = false;
+  }
+  spinToggle.addEventListener("change", () => {
+    state.autoRotate = spinToggle.checked;
+    if (!state.webcam) controls.autoRotate = state.autoRotate;
+  });
+  document.getElementById("lens-toggle").addEventListener("change", (event) => {
+    state.lens = event.target.checked;
+    refreshSolidity();
+  });
+  document.querySelectorAll("[data-select]").forEach((button) => {
+    button.addEventListener("click", () => togglePart(button.dataset.select));
+  });
+  document.getElementById("select-all").addEventListener("click", () => {
+    const every = PART_IDS.every((id) => selected.has(id));
+    selected.clear();
+    if (!every) PART_IDS.forEach((id) => selected.add(id));
+    refreshSolidity();
+    syncSolidUi();
+  });
+  document.getElementById("solidity").addEventListener("input", (event) => {
+    if (!selected.size) return;
+    setSolidity([...selected], Number(event.target.value));
+  });
+  document.getElementById("solidity-all").addEventListener("input", (event) => {
+    setSolidity(PART_IDS, Number(event.target.value));
+  });
+  document.getElementById("reset-glass").addEventListener("click", () => {
+    for (const id of PART_IDS) solidity[id] = 0;
+    selected.clear();
+    hoveredPart = null;
+    refreshSolidity();
+    syncSolidUi();
+  });
+  document.getElementById("reset-view").addEventListener("click", () => {
+    if (state.webcam) {
+      showToast("Reset view is for the studio camera. Leave camera mode first.");
+      return;
+    }
+    goHome();
+  });
+  let idleTimer = 0;
+  controls.addEventListener("start", () => {
+    controls.autoRotate = false;
+    clearTimeout(idleTimer);
+  });
+  controls.addEventListener("end", () => {
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => {
+      if (state.autoRotate && !state.webcam) controls.autoRotate = true;
+    }, 2800);
+  });
+  const camBtn = document.getElementById("cam-btn");
+  const camLabel = document.getElementById("cam-label");
+  const syncCam = () => {
+    camBtn.setAttribute("aria-pressed", state.webcam ? "true" : "false");
+    camLabel.textContent = state.webcam ? "Camera on" : "Camera";
+  };
+  camBtn.addEventListener("click", async () => {
+    if (camBtn.disabled) return;
+    if (state.webcam) {
+      hand.stop();
+      state.webcam = false;
+      backdrop.material.uniforms.uUseVideo.value = 0;
+      controls.enabled = true;
+      controls.autoRotate = state.autoRotate;
+      camera.position.copy(savedPos);
+      controls.target.copy(savedTarget);
+      controls.update();
+      applyStudioRoot();
+      refreshSolidity();
+      setStatus("Camera off");
+      syncCam();
+      document.getElementById("hint").textContent = "Drag to orbit \xB7 Scroll to zoom \xB7 H hides controls";
+      return;
+    }
+    camBtn.disabled = true;
+    camLabel.textContent = "Starting";
+    setStatus("Starting camera\u2026");
+    try {
+      const result = await hand.start();
+      savedPos.copy(camera.position);
+      savedTarget.copy(controls.target);
+      state.webcam = true;
+      controls.enabled = false;
+      controls.autoRotate = false;
+      camera.position.set(0, 0.2, 4.35);
+      controls.target.set(0, -0.05, 0);
+      camera.lookAt(controls.target);
+      controls.update();
+      backdrop.material.uniforms.uUseVideo.value = 1;
+      fitBackdrop();
+      refreshSolidity();
+      if (result.tracking) {
+        setStatus("Show your palm");
+      } else {
+        setStatus("Camera on \xB7 tracking unavailable");
+        showToast("The camera is on, but hand tracking did not load. Check the network and try again.");
+      }
+      document.getElementById("hint").textContent = "Palm up \xB7 Index finger is the X-ray lens";
+    } catch (err) {
+      hand.stop();
+      state.webcam = false;
+      backdrop.material.uniforms.uUseVideo.value = 0;
+      const message = err && err.message ? err.message : "Could not start the camera.";
+      setStatus(message);
+      showToast(message, 14000);
+    } finally {
+      camBtn.disabled = false;
+      syncCam();
+    }
+  });
+  window.addEventListener("keydown", (event) => {
+    if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
+    if (event.key === "c" || event.key === "C") camBtn.click();
+    if (event.key === "l" || event.key === "L") labelsToggle.click();
+    if (event.key === "h" || event.key === "H") document.body.classList.toggle("hide-ui");
+  });
+}
+function applyShot() {
+  const shot = SHOTS[params.get("shot")];
+  if (!shot) return;
+  camera.position.set(shot.pos[0], shot.pos[1], shot.pos[2]);
+  controls.target.set(shot.target[0], shot.target[1], shot.target[2]);
+  controls.update();
+}
+function createDust() {
+  const count = 36;
+  const positions = new Float32Array(count * 3);
+  const phases = [];
+  for (let i = 0; i < count; i += 1) {
+    positions[i * 3] = (Math.random() - 0.5) * 3.2;
+    positions[i * 3 + 1] = (Math.random() - 0.5) * 3.4 - 0.2;
+    positions[i * 3 + 2] = (Math.random() - 0.5) * 3.2;
+    phases.push(Math.random() * Math.PI * 2);
+  }
+  const geometry = new THREE4.BufferGeometry();
+  geometry.setAttribute("position", new THREE4.BufferAttribute(positions, 3));
+  const material = new THREE4.PointsMaterial({
+    color: 12052479,
+    size: 0.028,
+    transparent: true,
+    opacity: 0.28,
+    depthWrite: false,
+    blending: THREE4.AdditiveBlending,
+    sizeAttenuation: true
+  });
+  const points = new THREE4.Points(geometry, material);
+  points.userData.bloom = false;
+  const base = positions.slice();
+  return {
+    points,
+    update(time) {
+      const attr = geometry.getAttribute("position");
+      for (let i = 0; i < count; i += 1) {
+        attr.setY(i, base[i * 3 + 1] + Math.sin(time * 0.25 + phases[i]) * 0.08);
+        attr.setX(i, base[i * 3] + Math.cos(time * 0.18 + phases[i]) * 0.04);
+      }
+      attr.needsUpdate = true;
+    }
+  };
+}
+if (params.has("spin") && !params.has("still")) {
+  const speed = Number(params.get("spin"));
+  if (Number.isFinite(speed) && speed > 0) {
+    controls.autoRotate = true;
+    controls.autoRotateSpeed = speed;
+    state.autoRotate = true;
+    const spinToggle = document.getElementById("spin-toggle");
+    if (spinToggle) spinToggle.checked = true;
+  }
+}
+if (params.get("ui") === "0") document.body.classList.add("hide-ui");
+applyShot();
+applyLook();
+applyStudioRoot();
+bindPanel();
+bindUi();
+applySolidQuery();
+resize();
+canvas.addEventListener("pointerdown", (event) => {
+  if (event.button !== 0) return;
+  pointerDown = { x: event.clientX, y: event.clientY };
+  pointerDragged = false;
+});
+window.addEventListener("pointermove", (event) => {
+  if (pointerDown) {
+    const dx = event.clientX - pointerDown.x;
+    const dy = event.clientY - pointerDown.y;
+    if (dx * dx + dy * dy > 25) pointerDragged = true;
+  }
+  hoverPick(event);
+});
+window.addEventListener("pointerup", (event) => {
+  if (!pointerDown || event.button !== 0) return;
+  const dragged = pointerDragged;
+  pointerDown = null;
+  pointerDragged = false;
+  if (dragged || event.target !== canvas) return;
+  const part = pickPart(event);
+  if (part) togglePart(part);
+});
+function applySolidQuery() {
+  if (params.get("solidall") === "1") {
+    PART_IDS.forEach((id) => {
+      solidity[id] = 1;
+      selected.add(id);
+    });
+  }
+  const solidList = params.get("solid");
+  if (solidList) {
+    solidList.split(",").forEach((id) => {
+      if (!PART_MATS[id]) return;
+      solidity[id] = 1;
+      selected.add(id);
+    });
+  }
+  const selectList = params.get("select");
+  if (selectList) {
+    selectList.split(",").forEach((id) => {
+      if (PART_MATS[id]) selected.add(id);
+    });
+  }
+  refreshSolidity();
+  syncSolidUi();
+}
+window.addEventListener("resize", resize);
+if (params.has("debug")) {
+  const box = new THREE4.Box3().setFromObject(rose.sway);
+  console.log("rose bounds", box.min.toArray().map((n) => n.toFixed(3)), box.max.toArray().map((n) => n.toFixed(3)));
+}
+frame();
+
+</script>
+</body>
+</html>
