@@ -996,9 +996,11 @@ float tomoe(vec2 p, float a0) {
   float centerR = mix(ringR, ringR - 0.05, along * along);
   float halfW = mix(0.175, 0.0, pow(along, 1.35));
   float tail = abs(rad - centerR) - halfW;
-  float sector = max(da - 0.22, -da - sweep);
-  tail = max(tail, sector * 0.7);
-  return min(head, tail);
+  float sector = max(da - 0.18, -da - sweep);
+  tail = max(tail, sector);
+  float k = 0.06;
+  float h = clamp(0.5 + 0.5 * (tail - head) / k, 0.0, 1.0);
+  return mix(tail, head, h) - k * h * (1.0 - h);
 }
 
 float hash2(vec2 p) {
@@ -1023,50 +1025,49 @@ float fibers(vec2 p) {
   return n;
 }
 
+float sdfMask(float sd) {
+  float aa = max(fwidth(sd), 0.0012);
+  return 1.0 - smoothstep(-aa, aa, sd);
+}
+
 void main() {
   vec3 V = normalize(cameraPosition - vWorld);
   vec2 p0 = vLocal.xy / uIrisScale;
   float rad0 = length(p0);
   float pupil = clamp(uPupil, 0.18, 0.36);
   if (rad0 < pupil * 0.78 || rad0 > 1.0) discard;
-  float h0 = fibers(p0);
-  vec2 q = p0 + V.xy * (h0 - 0.45) * 0.07;
-  float rad = length(q);
-  float ang = atan(q.y, q.x);
-  float h = fibers(q);
-  float dhx = fibers(q + vec2(0.004, 0.0)) - h;
-  float dhy = fibers(q + vec2(0.0, 0.004)) - h;
-  vec3 N = normalize(vNormalW + vec3(-dhx, -dhy, 0.0) * 1.6);
+  float h = fibers(p0);
+  float ang = atan(p0.y, p0.x);
+  float dhx = fibers(p0 + vec2(0.012, 0.0)) - h;
+  float dhy = fibers(p0 + vec2(0.0, 0.012)) - h;
+  vec3 N = normalize(normalize(vNormalW) + vec3(-dhx, -dhy, 0.0) * 0.7);
   vec3 L = normalize(vec3(-0.45, 0.72, 0.62));
-  vec3 R = normalize(vec3(4.0, 1.2, -3.0));
+  vec3 Rm = normalize(vec3(4.0, 1.2, -3.0));
   float wrap = clamp((dot(N, L) + 0.35) / 1.35, 0.0, 1.0);
-  float rimL = pow(clamp(dot(N, R), 0.0, 1.0), 2.0);
+  float rimL = pow(clamp(dot(N, Rm), 0.0, 1.0), 2.0);
   float spec = pow(clamp(dot(N, normalize(L + V)), 0.0, 1.0), 48.0);
   vec3 core = vec3(1.0, 0.176, 0.165);
   vec3 mid = vec3(0.82, 0.09, 0.09);
   vec3 crimson = vec3(0.28, 0.01, 0.02);
-  vec3 col = mix(core, mid, smoothstep(0.12, 0.78, rad));
-  col = mix(col, crimson, smoothstep(0.72, 1.0, rad));
-  float streak = pow(0.5 + 0.5 * sin(ang * 72.0 + h * 6.0), 12.0);
-  col *= 0.9 + 0.12 * h + 0.06 * streak;
-  float crypt = smoothstep(0.38, 0.18, noise2(vec2(ang * 5.0, rad * 14.0)));
-  col *= mix(1.0, 0.55, crypt * smoothstep(0.2, 0.45, rad));
-  float collar = exp(-pow((rad - 0.42) * 10.0, 2.0));
-  col += vec3(0.35, 0.04, 0.03) * collar;
-  vec2 pMark = q + V.xy * 0.03;
-  float ring = abs(length(pMark) - 0.64) - 0.012;
-  float limbus = abs(rad0 - 0.97) - 0.016;
-  float ink = min(ring, limbus);
-  ink = min(ink, tomoe(pMark, uPattern));
-  ink = min(ink, tomoe(pMark, uPattern + 2.094395));
-  ink = min(ink, tomoe(pMark, uPattern + 4.188790));
-  float mark = 1.0 - smoothstep(-0.004, 0.01, ink);
-  float light = 0.58 + 0.5 * wrap + 0.18 * rimL;
-  light *= mix(1.0, 0.35, mark);
+  vec3 col = mix(core, mid, smoothstep(0.12, 0.78, rad0));
+  col = mix(col, crimson, smoothstep(0.8, 1.0, rad0));
+  float streak = pow(0.5 + 0.5 * sin(ang * 72.0), 14.0);
+  col *= 0.94 + 0.05 * streak;
+  float crypt = smoothstep(0.42, 0.22, noise2(vec2(ang * 4.0, rad0 * 10.0)));
+  col *= mix(1.0, 0.7, crypt * smoothstep(0.25, 0.5, rad0));
+  float collar = exp(-pow((rad0 - 0.42) * 11.0, 2.0));
+  col += vec3(0.28, 0.03, 0.02) * collar;
+  float ring = abs(rad0 - 0.64) - 0.011;
+  float mark = sdfMask(ring);
+  mark = max(mark, sdfMask(tomoe(p0, uPattern)));
+  mark = max(mark, sdfMask(tomoe(p0, uPattern + 2.094395)));
+  mark = max(mark, sdfMask(tomoe(p0, uPattern + 4.188790)));
+  float light = 0.64 + 0.42 * wrap + 0.14 * rimL;
   col *= light;
-  col += vec3(1.0, 0.92, 0.9) * spec * 0.22 * (1.0 - mark);
-  col += vec3(0.28, 0.02, 0.015) * (1.0 - mark) * uGlow;
-  col = mix(col, vec3(0.012, 0.0, 0.0), mark);
+  col *= mix(1.0, 0.84 + 0.16 * h, mark);
+  col += vec3(1.0, 0.92, 0.9) * spec * 0.16 * (1.0 - mark);
+  col += vec3(0.18, 0.012, 0.008) * (1.0 - mark) * uGlow;
+  col = mix(col, vec3(0.008, 0.0, 0.0), mark);
   col = hueShift(col, uHue);
   float alpha = clamp(uOpacity, 0.0, 1.0);
   gl_FragColor = vec4(col, alpha);
@@ -1229,7 +1230,7 @@ function createEyeMaterials() {
       uSolid: { value: 0 },
       uHighlight: { value: 0 },
       uPupil: { value: 0.28 },
-      uIrisScale: { value: 0.48 },
+      uIrisScale: { value: 0.46 },
       uPattern: { value: 0.4 }
     },
     vertexShader: VERT,
@@ -1290,7 +1291,7 @@ function createEyeMaterials() {
 }
 
 // src/eye/buildEye.js
-var IRIS_R = 0.48;
+var IRIS_R = 0.46;
 function shellGeometry(radius, theta0, theta1, rows, cols, phi0 = 0, phi1 = Math.PI * 2) {
   const positions = [];
   const uvs = [];
@@ -1322,11 +1323,13 @@ function shellGeometry(radius, theta0, theta1, rows, cols, phi0 = 0, phi1 = Math
   return geo;
 }
 function corneaGeometry() {
-  const radius = 0.62;
-  const centerZ = 0.48;
-  const rows = 32;
-  const cols = 64;
-  const thetaMax = 0.9;
+  const radius = 0.78;
+  const limbus = IRIS_R;
+  const zL = Math.sqrt(1 - limbus * limbus);
+  const cz = zL - Math.sqrt(Math.max(0, zL * zL - (1 - radius * radius)));
+  const thetaMax = Math.atan2(limbus, zL - cz);
+  const rows = 28;
+  const cols = 96;
   const positions = [];
   const uvs = [];
   const indices = [];
@@ -1337,7 +1340,7 @@ function corneaGeometry() {
       positions.push(
         radius * Math.sin(theta) * Math.cos(phi),
         radius * Math.sin(theta) * Math.sin(phi),
-        radius * Math.cos(theta) + centerZ
+        radius * Math.cos(theta) + cz
       );
       uvs.push(j / cols, i / rows);
     }
@@ -1366,10 +1369,12 @@ function irisGeometry() {
   for (let i = 0; i <= rows; i += 1) {
     const t = i / rows;
     const rad = inner + (IRIS_R - inner) * t;
-    const cap = 0.86;
+    const zEdge = Math.sqrt(Math.max(0.02, 1 - IRIS_R * IRIS_R));
+    const zCenter = zEdge - 0.07;
+    const u = rad / IRIS_R;
+    const z = zCenter + (zEdge - zCenter) * u * u;
     for (let j = 0; j <= cols; j += 1) {
       const phi = j / cols * Math.PI * 2;
-      const z = Math.sqrt(Math.max(0.04, cap * cap - rad * rad));
       positions.push(Math.cos(phi) * rad, Math.sin(phi) * rad, z);
       uvs.push(j / cols, t);
     }
@@ -1599,26 +1604,28 @@ function buildEye() {
   veinCanvas.height = 256;
   const veinCtx = veinCanvas.getContext("2d");
   const veinGrad = veinCtx.createLinearGradient(0, 0, 0, 256);
-  veinGrad.addColorStop(0, "#f6e4de");
-  veinGrad.addColorStop(0.55, "#e7c4bc");
-  veinGrad.addColorStop(1, "#8a3a44");
+  veinGrad.addColorStop(0, "#f4ddd8");
+  veinGrad.addColorStop(0.42, "#d9aaa6");
+  veinGrad.addColorStop(0.72, "#6e3038");
+  veinGrad.addColorStop(1, "#14080c");
   veinCtx.fillStyle = veinGrad;
   veinCtx.fillRect(0, 0, 512, 256);
-  veinCtx.strokeStyle = "rgba(160, 42, 58, 0.85)";
+  veinCtx.strokeStyle = "rgba(120, 36, 48, 0.55)";
   veinCtx.lineCap = "round";
   veinCtx.lineJoin = "round";
-  for (let i = 0; i < 22; i += 1) {
-    let x = (i + 0.35) / 22 * 512;
-    let y = 110 + (i % 5) * 10;
+  const veinPath = (x0, y0, cx, cy, x1, y1, width) => {
     veinCtx.beginPath();
-    veinCtx.moveTo(x, y);
-    for (let s = 0; s < 5; s += 1) {
-      y += 18 + (i + s * 7) % 14;
-      x += Math.sin(i * 2.1 + s * 0.8) * 14;
-      veinCtx.lineWidth = 0.4 + (y / 256) * 1.15;
-      veinCtx.lineTo(x, Math.min(250, y));
-    }
+    veinCtx.lineWidth = width;
+    veinCtx.moveTo(x0, y0);
+    veinCtx.quadraticCurveTo(cx, cy, x1, y1);
     veinCtx.stroke();
+  };
+  for (let i = 0; i < 9; i += 1) {
+    const x = 36 + i * 54;
+    const y0 = 150 + (i % 3) * 12;
+    veinPath(x, y0, x + 18, y0 + 40, x - 8, 248, 1.1);
+    veinPath(x + 6, y0 + 36, x + 28, y0 + 70, x + 16, 246, 0.55);
+    if (i % 2 === 0) veinPath(x - 4, y0 + 28, x - 30, y0 + 80, x - 22, 244, 0.45);
   }
   const veinMap = new THREE3.CanvasTexture(veinCanvas);
   veinMap.colorSpace = THREE3.SRGBColorSpace;
@@ -1631,14 +1638,14 @@ function buildEye() {
     sheen: 1,
     sheenRoughness: 0.5,
     sheenColor: new THREE3.Color("#ff5c66"),
-    clearcoat: 0.35,
-    clearcoatRoughness: 0.35,
-    envMapIntensity: 0.7,
+    clearcoat: 0.9,
+    clearcoatRoughness: 0.08,
+    envMapIntensity: 1.15,
     side: THREE3.FrontSide
   });
   scleraMat.userData.kind = "glass";
   const sclera = tag(
-    new THREE3.Mesh(shellGeometry(1, 0.58, Math.PI, 72, 112), scleraMat),
+    new THREE3.Mesh(shellGeometry(1, Math.asin(IRIS_R * 0.9), Math.PI, 80, 96), scleraMat),
     "sclera",
     order.sclera
   );
@@ -1706,7 +1713,8 @@ function buildEye() {
   pupil.userData.kind = "pupil";
   pupil.userData.bloom = false;
   pupil.userData.baseBloom = false;
-  pupil.position.z = 0.875;
+  pupil.position.z = Math.sqrt(Math.max(0.02, 1 - IRIS_R * IRIS_R)) - 0.045;
+  halo.visible = false;
   pupil.renderOrder = 8;
   layers.pupil.add(pupil);
   const lensMat = new THREE3.ShaderMaterial({
@@ -2022,7 +2030,7 @@ scene.environmentIntensity = 0.9;
 pmrem.dispose();
 var keyLight = new THREE4.DirectionalLight(0xfff4ee, 2.6);
 keyLight.position.set(-4.2, 5.5, 4.5);
-var rimLight = new THREE4.DirectionalLight(0xff3344, 1.7);
+var rimLight = new THREE4.DirectionalLight(0xff4458, 2.4);
 rimLight.position.set(5, 1.2, -4);
 var fillLight = new THREE4.AmbientLight(0x2a1216, 0.55);
 scene.add(keyLight, rimLight, fillLight);
