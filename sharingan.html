@@ -561,7 +561,7 @@ button:focus-visible, input:focus-visible {
       <div class="layer" data-part="pupil"><i class="swatch" style="--swatch:#2a211c"></i><button type="button" class="part-name" data-select="pupil">Pupil</button><input type="checkbox" data-layer="pupil" checked /></div>
       <div class="layer" data-part="lens"><i class="swatch" style="--swatch:#f4fbff"></i><button type="button" class="part-name" data-select="lens">Lens</button><input type="checkbox" data-layer="lens" checked /></div>
       <div class="layer" data-part="sclera"><i class="swatch" style="--swatch:#d7f4ff"></i><button type="button" class="part-name" data-select="sclera">Sclera</button><input type="checkbox" data-layer="sclera" checked /></div>
-      <div class="layer" data-part="choroid"><i class="swatch" style="--swatch:#6e2a3a"></i><button type="button" class="part-name" data-select="choroid">Choroid</button><input type="checkbox" data-layer="choroid" checked /></div>
+      <div class="layer" data-part="choroid"><i class="swatch" style="--swatch:#6e2a3a"></i><button type="button" class="part-name" data-select="choroid">Choroid</button><input type="checkbox" data-layer="choroid" /></div>
       <div class="layer" data-part="retina"><i class="swatch" style="--swatch:#5a3030"></i><button type="button" class="part-name" data-select="retina">Retina</button><input type="checkbox" data-layer="retina" /></div>
       <div class="layer" data-part="vessels"><i class="swatch" style="--swatch:#ff6a6a"></i><button type="button" class="part-name" data-select="vessels">Blood vessels</button><input type="checkbox" data-layer="vessels" /></div>
       <div class="layer" data-part="nerve"><i class="swatch" style="--swatch:#f3e7d8"></i><button type="button" class="part-name" data-select="nerve">Optic nerve</button><input type="checkbox" data-layer="nerve" /></div>
@@ -1001,41 +1001,73 @@ float tomoe(vec2 p, float a0) {
   return min(head, tail);
 }
 
+float hash2(vec2 p) {
+  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+float noise2(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  float a = hash2(i);
+  float b = hash2(i + vec2(1.0, 0.0));
+  float c = hash2(i + vec2(0.0, 1.0));
+  float d = hash2(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+float fibers(vec2 p) {
+  float r = length(p);
+  float a = atan(p.y, p.x);
+  float n = noise2(vec2(a * 28.0, r * 3.5));
+  n += noise2(vec2(a * 54.0 + 2.0, r * 7.0)) * 0.45;
+  n += noise2(vec2(a * 9.0, r * 16.0)) * 0.2;
+  return n;
+}
+
 void main() {
   vec3 V = normalize(cameraPosition - vWorld);
-  vec2 p = vLocal.xy / uIrisScale;
-  float rad = length(p);
+  vec2 p0 = vLocal.xy / uIrisScale;
+  float rad0 = length(p0);
   float pupil = clamp(uPupil, 0.18, 0.36);
-  if (rad < pupil * 0.82 || rad > 1.0) discard;
-  vec2 viewOff = V.xy;
-  vec2 pRing = p + viewOff * 0.018;
-  vec2 pMark = p + viewOff * 0.042;
-  float ang = atan(p.y, p.x);
-  float shade = smoothstep(0.55, 1.0, rad);
-  vec3 core = vec3(1.0, 0.188, 0.188);
-  vec3 mid = vec3(0.824, 0.110, 0.110);
-  vec3 crimson = vec3(0.32, 0.012, 0.025);
-  vec3 col = mix(core, mid, smoothstep(0.08, 0.8, rad));
-  col = mix(col, crimson, shade * shade);
-  float streak = pow(0.5 + 0.5 * sin(ang * 64.0), 10.0);
-  float streak2 = pow(0.5 + 0.5 * sin(ang * 128.0 + 1.7), 14.0);
-  col *= 0.93 + 0.08 * streak + 0.04 * streak2;
-  vec2 hot = p - vec2(-0.1, 0.14);
-  float spot = exp(-dot(hot, hot) * 11.0);
-  col += vec3(1.0, 0.62, 0.58) * spot * 0.18;
-  vec3 N = normalize(vNormalW);
-  float ndl = clamp(dot(N, normalize(vec3(-0.3, 0.55, 0.78))), 0.0, 1.0);
-  col *= 0.8 + 0.2 * ndl;
-  float ring = abs(length(pRing) - 0.64) - 0.011;
-  float limbus = abs(rad - 0.975) - 0.012;
+  if (rad0 < pupil * 0.78 || rad0 > 1.0) discard;
+  float h0 = fibers(p0);
+  vec2 q = p0 + V.xy * (h0 - 0.45) * 0.07;
+  float rad = length(q);
+  float ang = atan(q.y, q.x);
+  float h = fibers(q);
+  float dhx = fibers(q + vec2(0.004, 0.0)) - h;
+  float dhy = fibers(q + vec2(0.0, 0.004)) - h;
+  vec3 N = normalize(vNormalW + vec3(-dhx, -dhy, 0.0) * 1.6);
+  vec3 L = normalize(vec3(-0.45, 0.72, 0.62));
+  vec3 R = normalize(vec3(4.0, 1.2, -3.0));
+  float wrap = clamp((dot(N, L) + 0.35) / 1.35, 0.0, 1.0);
+  float rimL = pow(clamp(dot(N, R), 0.0, 1.0), 2.0);
+  float spec = pow(clamp(dot(N, normalize(L + V)), 0.0, 1.0), 48.0);
+  vec3 core = vec3(1.0, 0.176, 0.165);
+  vec3 mid = vec3(0.82, 0.09, 0.09);
+  vec3 crimson = vec3(0.28, 0.01, 0.02);
+  vec3 col = mix(core, mid, smoothstep(0.12, 0.78, rad));
+  col = mix(col, crimson, smoothstep(0.72, 1.0, rad));
+  float streak = pow(0.5 + 0.5 * sin(ang * 72.0 + h * 6.0), 12.0);
+  col *= 0.9 + 0.12 * h + 0.06 * streak;
+  float crypt = smoothstep(0.38, 0.18, noise2(vec2(ang * 5.0, rad * 14.0)));
+  col *= mix(1.0, 0.55, crypt * smoothstep(0.2, 0.45, rad));
+  float collar = exp(-pow((rad - 0.42) * 10.0, 2.0));
+  col += vec3(0.35, 0.04, 0.03) * collar;
+  vec2 pMark = q + V.xy * 0.03;
+  float ring = abs(length(pMark) - 0.64) - 0.012;
+  float limbus = abs(rad0 - 0.97) - 0.016;
   float ink = min(ring, limbus);
   ink = min(ink, tomoe(pMark, uPattern));
   ink = min(ink, tomoe(pMark, uPattern + 2.094395));
   ink = min(ink, tomoe(pMark, uPattern + 4.188790));
-  float mark = 1.0 - smoothstep(-0.006, 0.008, ink);
-  col = mix(col, vec3(0.0), mark);
+  float mark = 1.0 - smoothstep(-0.004, 0.01, ink);
+  float light = 0.58 + 0.5 * wrap + 0.18 * rimL;
+  light *= mix(1.0, 0.35, mark);
+  col *= light;
+  col += vec3(1.0, 0.92, 0.9) * spec * 0.22 * (1.0 - mark);
+  col += vec3(0.28, 0.02, 0.015) * (1.0 - mark) * uGlow;
+  col = mix(col, vec3(0.012, 0.0, 0.0), mark);
   col = hueShift(col, uHue);
-  col *= 0.92 + uGlow * 0.08;
   float alpha = clamp(uOpacity, 0.0, 1.0);
   gl_FragColor = vec4(col, alpha);
 }
@@ -1079,7 +1111,10 @@ varying vec3 vNormalW;
 varying vec3 vWorld;
 
 void main() {
-  gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
+  float r = clamp(length(vLocal.xy), 0.0, 1.0);
+  float well = smoothstep(0.15, 1.0, r);
+  vec3 col = mix(vec3(0.0), vec3(0.05, 0.004, 0.004), well);
+  gl_FragColor = vec4(col, 1.0);
 }
 `
 );
@@ -1559,8 +1594,51 @@ function buildEye() {
     layers[name] = new THREE3.Group();
     gaze.add(layers[name]);
   }
+  const veinCanvas = document.createElement("canvas");
+  veinCanvas.width = 512;
+  veinCanvas.height = 256;
+  const veinCtx = veinCanvas.getContext("2d");
+  const veinGrad = veinCtx.createLinearGradient(0, 0, 0, 256);
+  veinGrad.addColorStop(0, "#f6e4de");
+  veinGrad.addColorStop(0.55, "#e7c4bc");
+  veinGrad.addColorStop(1, "#8a3a44");
+  veinCtx.fillStyle = veinGrad;
+  veinCtx.fillRect(0, 0, 512, 256);
+  veinCtx.strokeStyle = "rgba(160, 42, 58, 0.85)";
+  veinCtx.lineCap = "round";
+  veinCtx.lineJoin = "round";
+  for (let i = 0; i < 22; i += 1) {
+    let x = (i + 0.35) / 22 * 512;
+    let y = 110 + (i % 5) * 10;
+    veinCtx.beginPath();
+    veinCtx.moveTo(x, y);
+    for (let s = 0; s < 5; s += 1) {
+      y += 18 + (i + s * 7) % 14;
+      x += Math.sin(i * 2.1 + s * 0.8) * 14;
+      veinCtx.lineWidth = 0.4 + (y / 256) * 1.15;
+      veinCtx.lineTo(x, Math.min(250, y));
+    }
+    veinCtx.stroke();
+  }
+  const veinMap = new THREE3.CanvasTexture(veinCanvas);
+  veinMap.colorSpace = THREE3.SRGBColorSpace;
+  veinMap.wrapS = THREE3.RepeatWrapping;
+  const scleraMat = new THREE3.MeshPhysicalMaterial({
+    map: veinMap,
+    color: new THREE3.Color("#f4ddd6"),
+    roughness: 0.46,
+    metalness: 0,
+    sheen: 1,
+    sheenRoughness: 0.5,
+    sheenColor: new THREE3.Color("#ff5c66"),
+    clearcoat: 0.35,
+    clearcoatRoughness: 0.35,
+    envMapIntensity: 0.7,
+    side: THREE3.FrontSide
+  });
+  scleraMat.userData.kind = "glass";
   const sclera = tag(
-    new THREE3.Mesh(shellGeometry(1, 0.92, Math.PI, 64, 96), kit.glass({ color: "#e23a48", alpha: 0.28, fresnel: 2.0, rim: 1.15, body: 0.5 })),
+    new THREE3.Mesh(shellGeometry(1, 0.58, Math.PI, 72, 112), scleraMat),
     "sclera",
     order.sclera
   );
@@ -1582,37 +1660,37 @@ function buildEye() {
   );
   layers.vessels.add(vessels);
   const corneaMat = new THREE3.MeshPhysicalMaterial({
-    color: new THREE3.Color("#1a1012"),
-    roughness: 0.12,
+    color: new THREE3.Color("#ffffff"),
+    roughness: 0.02,
     metalness: 0,
-    transmission: 0.35,
-    thickness: 0.2,
+    transmission: 1,
+    thickness: 0.45,
     ior: 1.376,
-    clearcoat: 0.4,
-    clearcoatRoughness: 0.2,
+    clearcoat: 1,
+    clearcoatRoughness: 0.03,
     transparent: true,
-    opacity: 0.22,
-    envMapIntensity: 0.04,
-    attenuationColor: new THREE3.Color("#2a1014"),
-    attenuationDistance: 1.4,
+    opacity: 1,
+    envMapIntensity: 1.15,
+    attenuationColor: new THREE3.Color("#ffd0cc"),
+    attenuationDistance: 2.8,
     side: THREE3.FrontSide
   });
   corneaMat.userData.kind = "cornea";
   const cornea = tag(new THREE3.Mesh(corneaGeometry(), corneaMat), "cornea", order.cornea);
-  cornea.visible = false;
+  cornea.userData.bloom = true;
+  cornea.userData.baseBloom = true;
   const corneaWet = tag(new THREE3.Mesh(corneaGeometry(), kit.corneaWet), "cornea", order.cornea + 1);
-  corneaWet.scale.setScalar(1.02);
-  corneaWet.material.depthTest = true;
+  corneaWet.visible = false;
   layers.cornea.add(cornea, corneaWet);
   const iris = tag(new THREE3.Mesh(irisGeometry(), kit.iris), "iris", order.iris);
-  iris.userData.bloom = false;
-  iris.userData.baseBloom = false;
+  iris.userData.bloom = true;
+  iris.userData.baseBloom = true;
   kit.iris.uniforms.uIrisScale.value = IRIS_R;
   layers.iris.add(iris);
   const haloMat = new THREE3.MeshBasicMaterial({
     color: 0xff1a16,
     transparent: true,
-    opacity: 0.45,
+    opacity: 0.12,
     blending: THREE3.AdditiveBlending,
     depthWrite: false,
     toneMapped: false
@@ -1919,7 +1997,7 @@ var SHOTS = {
 };
 var canvas = document.getElementById("view");
 var renderer = new THREE4.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: "high-performance" });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 renderer.setClearColor(459267, 1);
 renderer.outputColorSpace = THREE4.SRGBColorSpace;
 renderer.toneMapping = THREE4.ACESFilmicToneMapping;
@@ -1927,8 +2005,27 @@ renderer.toneMappingExposure = 1.05;
 var scene = new THREE4.Scene();
 scene.environmentIntensity = 0.38;
 var pmrem = new THREE4.PMREMGenerator(renderer);
-scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+var envScene = new RoomEnvironment();
+function addSoftbox(width, height, color, pos) {
+  const box = new THREE4.Mesh(
+    new THREE4.PlaneGeometry(width, height),
+    new THREE4.MeshBasicMaterial({ color })
+  );
+  box.position.copy(pos);
+  box.lookAt(0, 0, 0);
+  envScene.add(box);
+}
+addSoftbox(7, 3.2, 0xffffff, new THREE4.Vector3(-3.5, 4.5, 3.5));
+addSoftbox(2.4, 5, 0xffe4dc, new THREE4.Vector3(4.2, 1.6, -2.4));
+scene.environment = pmrem.fromScene(envScene, 0.04).texture;
+scene.environmentIntensity = 0.9;
 pmrem.dispose();
+var keyLight = new THREE4.DirectionalLight(0xfff4ee, 2.6);
+keyLight.position.set(-4.2, 5.5, 4.5);
+var rimLight = new THREE4.DirectionalLight(0xff3344, 1.7);
+rimLight.position.set(5, 1.2, -4);
+var fillLight = new THREE4.AmbientLight(0x2a1216, 0.55);
+scene.add(keyLight, rimLight, fillLight);
 var camera = new THREE4.PerspectiveCamera(26, 1, 0.05, 40);
 camera.position.set(1.8, 0.42, 6.4);
 var controls = new OrbitControls(camera, canvas);
@@ -2223,7 +2320,7 @@ var mixPass;
 var usePost = true;
 try {
   const size = new THREE4.Vector2(window.innerWidth, window.innerHeight);
-  bloomPass = new UnrealBloomPass(size, 0.28, 0.4, 0.62);
+  bloomPass = new UnrealBloomPass(size, 0.18, 0.32, 0.82);
   bloomComposer = new EffectComposer(renderer);
   bloomComposer.renderToScreen = false;
   bloomComposer.addPass(new RenderPass(scene, camera));
@@ -2378,9 +2475,12 @@ function applyLook() {
   eye.materials.shared.uGlow.value = 0.85 + state.glow * 0.12;
   eye.materials.shared.uOpacity.value = state.opacity;
   eye.materials.shared.uHue.value = THREE4.MathUtils.degToRad(state.hue);
-  if (eye.halo) eye.halo.material.opacity = 0.22 + state.glow * 0.12;
+  if (eye.halo) eye.halo.material.opacity = 0.06 + state.glow * 0.04;
   if (backdrop.material.uniforms.uEmber) backdrop.material.uniforms.uEmber.value = state.embers;
-  if (bloomPass) bloomPass.strength = 0.1 + state.glow * 0.1;
+  if (bloomPass) {
+    bloomPass.strength = 0.08 + state.glow * 0.06;
+    bloomPass.threshold = 0.82;
+  }
 }
 function showToast(message, ms) {
   const toast = document.getElementById("toast");
@@ -2644,10 +2744,11 @@ function updateEye(time, dt) {
   embers.update(time, state.embers);
   bokeh.update(time, state.embers);
   if (time > saccade.next && !reduceMotion) {
-    saccade.x = (Math.random() - 0.5) * 0.05;
-    saccade.y = (Math.random() - 0.5) * 0.035;
-    saccade.until = time + 0.08;
-    saccade.next = time + 0.7 + Math.random() * 1.6;
+    const big = Math.random() < 0.3;
+    saccade.x = (Math.random() - 0.5) * (big ? 0.46 : 0.08);
+    saccade.y = (Math.random() - 0.5) * (big ? 0.24 : 0.05);
+    saccade.until = time + (big ? 0.11 : 0.06);
+    saccade.next = time + (big ? 1.3 : 0.4) + Math.random() * 1.7;
   }
   const jx = time < saccade.until ? saccade.x : 0;
   const jy = time < saccade.until ? saccade.y : 0;
@@ -2657,7 +2758,7 @@ function updateEye(time, dt) {
   eye.gaze.rotation.y = THREE4.MathUtils.damp(eye.gaze.rotation.y, lookTarget.x, 8, dt);
   eye.gaze.rotation.x = THREE4.MathUtils.damp(eye.gaze.rotation.x, -lookTarget.y, 8, dt);
   const dist = Math.hypot(aimX, aimY);
-  const breathe = Math.sin(time * 1.3) * 0.012;
+  const breathe = Math.sin(time * 0.32) * 0.018;
   const pupil = THREE4.MathUtils.clamp(state.pupil + breathe * 0.08 + state.react * (dist - 0.35) * 0.03, 0.2, 0.36);
   eye.materials.iris.uniforms.uPupil.value = pupil;
   const aperture = pupil * eye.irisRadius;
@@ -2775,6 +2876,15 @@ if (params.has("yaw")) {
     controls.autoRotate = false;
     controls.update();
   }
+}
+if (params.get("close") === "1") {
+  const deg = Number(params.get("yaw")) || 12;
+  const rad = deg * Math.PI / 180;
+  const dist = 3.05;
+  camera.position.set(Math.sin(rad) * dist, dist * 0.06, Math.cos(rad) * dist);
+  controls.minDistance = 1.4;
+  controls.autoRotate = false;
+  controls.update();
 }
 window.addEventListener("resize", resize);
 window.addEventListener("orientationchange", () => setTimeout(resize, 80));
