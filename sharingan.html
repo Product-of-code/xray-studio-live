@@ -516,8 +516,26 @@ button:focus-visible, input:focus-visible {
 #solidity:disabled { opacity: 0.35; }
 
 .brand-mark { letter-spacing: 0.12em; font-size: 16px; }
+.seq-btn {
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 70, 80, 0.55);
+  background: rgba(42, 8, 12, 0.72);
+  color: #ffe8e6;
+  backdrop-filter: blur(14px);
+  font: 500 10px/1 "Outfit", sans-serif;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  flex-shrink: 0;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
 @media (max-width: 760px) {
-  .brand-mark { font-size: 12px; letter-spacing: 0.06em; }
+  .brand-mark { font-size: 11px; letter-spacing: 0.04em; }
+  .brand-sub { display: none; }
+  .seq-btn { height: 44px; padding: 0 8px; font-size: 9px; letter-spacing: 0.04em; }
 }
 
 </style>
@@ -538,6 +556,7 @@ button:focus-visible, input:focus-visible {
         <span class="cam-dot" aria-hidden="true"></span>
         <span id="cam-label">Camera</span>
       </button>
+      <button id="seq-btn" class="seq-btn" type="button">Mangekyo</button>
       <button id="panel-toggle" class="panel-toggle" type="button" aria-expanded="false" aria-controls="panel" aria-label="Controls" title="Controls">
         <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
           <path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" d="M4 7h16M4 12h16M4 17h16" />
@@ -972,6 +991,7 @@ uniform float uHighlight;
 uniform float uPupil;
 uniform float uIrisScale;
 uniform float uPattern;
+uniform float uMorph;
 varying vec3 vWorld;
 varying vec3 vNormalW;
 varying vec3 vLocal;
@@ -1001,6 +1021,33 @@ float tomoe(vec2 p, float a0) {
   float k = 0.06;
   float h = clamp(0.5 + 0.5 * (tail - head) / k, 0.0, 1.0);
   return mix(tail, head, h) - k * h * (1.0 - h);
+}
+
+float blade(vec2 p, float a0) {
+  float r = length(p);
+  float a = atan(p.y, p.x) - a0;
+  a = atan(sin(a), cos(a));
+  float curved = a - (r - 0.5) * 1.15;
+  float along = clamp((r - 0.34) / 0.56, 0.0, 1.0);
+  float halfA = sin(along * 3.14159) * 0.46;
+  float dA = abs(curved) - halfA;
+  float dR = max(0.33 - r, r - 0.94);
+  return max(dA * max(r, 0.22), dR);
+}
+
+float mangekyo(vec2 p, float a0) {
+  float sd = blade(p, a0);
+  sd = min(sd, blade(p, a0 + 2.094395));
+  sd = min(sd, blade(p, a0 + 4.188790));
+  sd = max(sd, 0.36 - length(p));
+  return sd;
+}
+
+float tomoeSet(vec2 p, float a0) {
+  float sd = tomoe(p, a0);
+  sd = min(sd, tomoe(p, a0 + 2.094395));
+  sd = min(sd, tomoe(p, a0 + 4.188790));
+  return sd;
 }
 
 float hash2(vec2 p) {
@@ -1057,11 +1104,15 @@ void main() {
   col *= mix(1.0, 0.7, crypt * smoothstep(0.25, 0.5, rad0));
   float collar = exp(-pow((rad0 - 0.42) * 11.0, 2.0));
   col += vec3(0.28, 0.03, 0.02) * collar;
+  float morph = clamp(uMorph, 0.0, 1.0);
+  float ta = atan(p0.y, p0.x);
+  float tr = length(p0);
+  float spread = mix(1.0, 0.55, smoothstep(0.0, 0.65, morph));
+  vec2 pTomoe = vec2(cos(ta * spread), sin(ta * spread)) * tr;
+  float tomoeMark = sdfMask(tomoeSet(pTomoe, uPattern));
+  float starMark = sdfMask(mangekyo(p0, uPattern * 0.35));
   float ring = abs(rad0 - 0.64) - 0.011;
-  float mark = sdfMask(ring);
-  mark = max(mark, sdfMask(tomoe(p0, uPattern)));
-  mark = max(mark, sdfMask(tomoe(p0, uPattern + 2.094395)));
-  mark = max(mark, sdfMask(tomoe(p0, uPattern + 4.188790)));
+  float mark = mix(max(tomoeMark, sdfMask(ring)), starMark, smoothstep(0.15, 0.85, morph));
   float light = 0.64 + 0.42 * wrap + 0.14 * rimL;
   col *= light;
   col *= mix(1.0, 0.84 + 0.16 * h, mark);
@@ -1231,7 +1282,8 @@ function createEyeMaterials() {
       uHighlight: { value: 0 },
       uPupil: { value: 0.28 },
       uIrisScale: { value: 0.46 },
-      uPattern: { value: 0.4 }
+      uPattern: { value: 0.4 },
+      uMorph: { value: 0 }
     },
     vertexShader: VERT,
     fragmentShader: IRIS_FRAG,
@@ -2116,6 +2168,184 @@ var sawFace = false;
 function kickSpin() {
   spinBoost = Math.max(spinBoost, 6.2);
 }
+var seq = { mode: "tomoe", t: 0, morph: 0, push: 0, shake: 0, fire: 0, glow: 0, started: false };
+function createFlames() {
+  const count = 12;
+  const group = new THREE4.Group();
+  const frag = `
+    precision highp float;
+    uniform float uTime; uniform float uSeed; uniform float uAmp;
+    varying vec2 vUv;
+    float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    float noise(vec2 p){
+      vec2 i = floor(p); vec2 f = fract(p);
+      f = f * f * (3.0 - 2.0 * f);
+      float a = hash(i), b = hash(i + vec2(1.0, 0.0)), c = hash(i + vec2(0.0, 1.0)), d = hash(i + vec2(1.0, 1.0));
+      return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+    }
+    void main() {
+      vec2 uv = vUv;
+      float n = noise(vec2(uv.x * 4.0 + uSeed, uv.y * 6.0 - uTime * 1.6));
+      float n2 = noise(vec2(uv.x * 8.0 - uTime, uv.y * 3.0 + uSeed));
+      float wob = (n - 0.5) * 0.22 + (n2 - 0.5) * 0.08;
+      float width = mix(0.42, 0.05, pow(uv.y, 0.85)) + wob;
+      float d = abs(uv.x - 0.5);
+      float body = smoothstep(width, width * 0.35, d);
+      body *= smoothstep(0.0, 0.08, uv.y) * smoothstep(1.05, 0.62, uv.y);
+      float core = smoothstep(width * 0.62, width * 0.12, d) * body;
+      float edge = clamp(body - core, 0.0, 1.0);
+      vec3 col = vec3(0.01, 0.0, 0.012) * core;
+      col += vec3(0.26, 0.012, 0.03) * edge;
+      col += vec3(0.08, 0.0, 0.02) * edge * n;
+      float alpha = (core * 0.94 + edge * 0.8) * uAmp;
+      if (alpha < 0.03) discard;
+      gl_FragColor = vec4(col, alpha);
+    }
+  `;
+  const vert = `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `;
+  for (let i = 0; i < count; i += 1) {
+    const mat = new THREE4.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: THREE4.NormalBlending,
+      uniforms: {
+        uTime: { value: 0 },
+        uSeed: { value: i * 1.37 + 0.2 },
+        uAmp: { value: 0 }
+      },
+      vertexShader: vert,
+      fragmentShader: frag
+    });
+    const h = 0.85 + (i % 4) * 0.22;
+    const mesh = new THREE4.Mesh(new THREE4.PlaneGeometry(0.34 + (i % 3) * 0.1, h), mat);
+    mesh.position.set(((i % 5) - 2) * 0.16, -0.35 + (i % 4) * 0.12, (i % 3) * 0.16);
+    mesh.renderOrder = 14;
+    group.add(mesh);
+  }
+  group.renderOrder = 14;
+  scene.add(group);
+  return group;
+}
+var flames = createFlames();
+var tear = new THREE4.Mesh(
+  new THREE4.PlaneGeometry(0.045, 0.32),
+  new THREE4.MeshBasicMaterial({ color: 0x7a1024, transparent: true, opacity: 0, depthWrite: false })
+);
+tear.position.set(0.08, -0.62, 1.05);
+tear.scale.set(0.45, 0.55, 1);
+tear.renderOrder = 13;
+eye.gaze.add(tear);
+function syncSeqButton() {
+  const button = document.getElementById("seq-btn");
+  if (!button) return;
+  button.textContent = seq.mode === "mangekyo" ? "Tomoe" : "Mangekyo";
+}
+function startSequence() {
+  seq.mode = "play";
+  seq.t = 0;
+  seq.started = true;
+  seq.fire = 0;
+  seq.morph = 0;
+  syncSeqButton();
+}
+function showTomoe() {
+  seq.mode = "tomoe";
+  seq.morph = 0;
+  seq.fire = 0;
+  seq.glow = 0;
+  seq.push = 0;
+  seq.shake = 0;
+  syncSeqButton();
+}
+function updateSequence(time, dt) {
+  const phase = params.get("phase");
+  if (phase === "morph" || phase === "star" || phase === "fire") {
+    seq.started = true;
+    if (phase === "morph") {
+      seq.morph = 0.5;
+      seq.glow = 1;
+      seq.push = 0.4;
+      seq.shake = 0.025;
+      seq.fire = 0;
+      spinBoost = Math.max(spinBoost, 9);
+    } else if (phase === "star") {
+      seq.mode = "mangekyo";
+      seq.morph = 1;
+      seq.glow = 0.3;
+      seq.fire = 0;
+      seq.push = 0;
+      seq.shake = 0;
+    } else {
+      seq.morph = 1;
+      seq.fire = 1;
+      seq.glow = 0.75;
+      seq.push = 0.15;
+      seq.shake = 0;
+    }
+  } else if (seq.mode === "play") {
+    seq.t += dt;
+    const t = seq.t;
+    if (t < 0.8) {
+      spinBoost = Math.max(spinBoost, 13);
+      seq.morph = 0;
+      seq.glow = t / 0.8;
+      seq.fire = 0;
+      seq.push = 0;
+      seq.shake = 0.01;
+    } else if (t < 1.9) {
+      const u = (t - 0.8) / 1.1;
+      seq.morph = u;
+      seq.glow = 1;
+      seq.push = u * 0.55;
+      seq.shake = 0.03 * Math.sin(u * Math.PI);
+      spinBoost = Math.max(spinBoost, 7 * (1 - u));
+    } else if (t < 5.1) {
+      seq.morph = 1;
+      seq.glow = 0.65;
+      seq.push = Math.max(0, 0.55 * (1 - (t - 1.9) / 2.4));
+      seq.shake = 0;
+      seq.fire = Math.min(1, (t - 1.9) / 0.4);
+    } else if (t < 6.6) {
+      seq.morph = 1;
+      seq.fire = Math.max(0, 1 - (t - 5.1) / 1.5);
+      seq.glow = 0.35;
+      seq.push = 0;
+      seq.shake = 0;
+    } else {
+      seq.mode = "mangekyo";
+      seq.morph = 1;
+      seq.fire = 0;
+      seq.glow = 0.22;
+      seq.push = 0;
+      seq.shake = 0;
+      syncSeqButton();
+    }
+  } else if (!seq.started && time > 2 && params.get("seq") !== "0" && !params.has("yaw") && !params.has("phase")) {
+    startSequence();
+  }
+  eye.materials.iris.uniforms.uMorph.value = seq.morph;
+  const amp = seq.fire;
+  flames.visible = amp > 0.02;
+  const viewDir = camera.position.clone();
+  const viewLen = viewDir.length() || 1;
+  viewDir.multiplyScalar(1 / viewLen);
+  flames.position.copy(viewDir).multiplyScalar(1.65);
+  flames.quaternion.copy(camera.quaternion);
+  flames.children.forEach((mesh, i) => {
+    mesh.material.uniforms.uTime.value = time + i * 0.17;
+    mesh.material.uniforms.uAmp.value = amp * (0.65 + (i % 3) * 0.15);
+    mesh.position.y = -0.05 + Math.sin(time * 1.4 + i) * 0.08 + (i % 4) * 0.04;
+  });
+  tear.material.opacity = amp * 0.8;
+  if (bloomPass) bloomPass.strength = 0.08 + state.glow * 0.06 + seq.glow * 0.08;
+  eye.materials.shared.uGlow.value = (0.85 + state.glow * 0.12) * (1 + seq.glow * 0.4);
+}
 var backdrop = new THREE4.Mesh(
   new THREE4.PlaneGeometry(1, 1),
   new THREE4.ShaderMaterial({
@@ -2587,6 +2817,10 @@ function bindUi() {
     refreshSolidity();
     syncSolidUi();
   });
+  document.getElementById("seq-btn").addEventListener("click", () => {
+    if (seq.mode === "mangekyo") showTomoe();
+    else startSequence();
+  });
   const camBtn = document.getElementById("cam-btn");
   const camLabel = document.getElementById("cam-label");
   const savedPos = new THREE4.Vector3();
@@ -2678,6 +2912,7 @@ function bindUi() {
     pointerDown = null;
     if (!dragged && event.target === canvas) {
       kickSpin();
+      startSequence();
       const part = pickPart(event);
       if (part) togglePart(part);
     }
@@ -2744,10 +2979,18 @@ function updateEye(time, dt) {
     }
     placeWebcamCamera();
   }
-  const baseRate = state.spin * 0.95;
+  updateSequence(time, dt);
+  const idleStar = seq.mode === "mangekyo" ? 0.4 : 1;
+  const baseRate = state.spin * 0.95 * idleStar;
   spinBoost *= Math.exp(-dt * 1.4);
   patternAngle += (baseRate + spinBoost) * dt;
   eye.materials.iris.uniforms.uPattern.value = patternAngle;
+  if (seq.push > 0.001 || seq.shake > 0.0004) {
+    const len = camera.position.length() || 1;
+    camera.position.addScaledVector(camera.position, -seq.push / len);
+    camera.position.x += Math.sin(time * 47) * seq.shake;
+    camera.position.y += Math.cos(time * 31) * seq.shake * 0.6;
+  }
   if (backdrop.material.uniforms.uTime) backdrop.material.uniforms.uTime.value = time;
   embers.update(time, state.embers);
   bokeh.update(time, state.embers);
