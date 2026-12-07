@@ -1042,8 +1042,8 @@ float mangekyo(vec2 p, float a0, float pupilR) {
   sd = min(sd, blade(p, a0 + 1.047198));
   sd = min(sd, blade(p, a0 + 2.094395));
   float r = length(p);
-  float inner = pupilR + 0.015;
-  float outer = inner + 0.048;
+  float inner = pupilR + 0.02;
+  float outer = inner + 0.055;
   float annulus = min(r - inner, outer - r);
   return max(sd, annulus);
 }
@@ -1115,7 +1115,7 @@ void main() {
   float spread = mix(1.0, 0.55, smoothstep(0.0, 0.65, morph));
   vec2 pTomoe = vec2(cos(ta * spread), sin(ta * spread)) * tr;
   float tomoeMark = sdfMask(tomoeSet(pTomoe, uPattern));
-  float starMark = sdfMask(mangekyo(p0, uPattern * 0.35, pupil * 0.78));
+  float starMark = sdfMask(mangekyo(p0, uPattern * 0.35, pupil));
   float ring = abs(rad0 - 0.64) - 0.011;
   float mark = mix(max(tomoeMark, sdfMask(ring)), starMark, smoothstep(0.15, 0.85, morph));
   float light = 0.64 + 0.42 * wrap + 0.14 * rimL;
@@ -2199,28 +2199,30 @@ function createFlames() {
     }
     void main() {
       float y = vUv.y;
-      float x = vUv.x - 0.5;
-      vec2 q = vec2(x * 2.2 + uSeed, y * 2.4 - uTime * (0.9 + fract(uSeed) * 0.25));
-      float n = fbm(q + fbm(q * 1.6) * 0.45);
-      float n2 = fbm(vec2(y * 3.2 - uTime * 1.5, uSeed * 2.0));
-      float t = clamp(y, 0.0, 1.0);
-      float profile = pow(clamp(1.0 - t, 0.0, 1.0), 0.58) * smoothstep(0.0, 0.07, t);
-      float halfW = 0.36 * profile;
-      halfW += (n - 0.5) * 0.07 * profile;
-      float wave = (sin(y * 7.2 - uTime * 2.4 + uSeed) * 0.045 + (n - 0.5) * 0.05) * profile;
-      float tip = 0.8 + 0.18 * n2;
+      float x = (vUv.x - 0.5) * 2.0;
+      vec2 q = vec2(x * 1.4 + uSeed, y * 2.6 - uTime * (1.05 + fract(uSeed) * 0.3));
+      float n = fbm(q + vec2(fbm(q * 1.7), fbm(q * 1.7 + 4.0)) * 0.65);
+      float n2 = fbm(vec2(uSeed, y * 3.0 - uTime * 1.7));
+      float taper = pow(clamp(1.0 - y, 0.0, 1.0), 0.72);
+      float halfW = taper * (0.8 + (n - 0.5) * 0.34);
+      float wave = sin(y * 6.283 - uTime * 3.4 + uSeed * 5.0) * pow(y, 1.35) * 0.55;
+      wave += (n - 0.5) * 0.4 * y;
+      float tip = 0.68 + 0.3 * n2;
       float dx = x - wave;
       float sd = abs(dx) - halfW;
-      sd = max(sd, y - tip);
+      sd = max(sd, (y - tip) * 1.4);
       sd = max(sd, -y);
-      float aa = max(fwidth(sd), 0.004);
+      float aa = max(fwidth(sd), 0.006);
       float mask = 1.0 - smoothstep(-aa, aa, sd);
       float inset = halfW - abs(dx);
-      float edge = 1.0 - smoothstep(0.0, 0.055, inset);
-      vec3 col = mix(vec3(0.008, 0.0, 0.01), vec3(0.92, 0.05, 0.12), edge);
-      float spark = step(0.975, hash(vec2(floor((x + uSeed) * 14.0), floor((y - uTime * 0.55) * 11.0))));
-      spark *= smoothstep(0.55, 0.9, y) * mask;
-      col = mix(col, vec3(1.0, 0.32, 0.08), spark);
+      float edge = 1.0 - smoothstep(0.015, 0.09, inset);
+      vec3 col = mix(vec3(0.004, 0.0, 0.006), vec3(0.55, 0.015, 0.06), edge);
+      float rise = fbm(vec2(dx * 2.2 + uSeed, y * 4.0 - uTime * 2.4));
+      col += vec3(0.18, 0.006, 0.02) * rise * (1.0 - edge);
+      col += vec3(1.0, 0.1, 0.12) * edge * smoothstep(0.72, 1.0, y);
+      float spark = step(0.978, hash(vec2(floor((x + uSeed) * 9.0), floor((y - uTime * 0.5) * 10.0))));
+      spark *= smoothstep(0.6, 0.95, y) * mask;
+      col = mix(col, vec3(1.0, 0.34, 0.08), spark);
       float alpha = mask * uAmp;
       if (alpha < 0.05) discard;
       gl_FragColor = vec4(col, alpha);
@@ -2234,15 +2236,14 @@ function createFlames() {
     }
   `;
   const tongues = [
-    [-0.34, -0.18, 0.04, 0.32, 0.62, -0.16],
-    [-0.14, -0.28, 0.02, 0.28, 0.78, -0.05],
-    [0.06, -0.32, 0.0, 0.3, 0.86, 0.04],
-    [0.26, -0.22, 0.05, 0.26, 0.7, 0.12],
-    [0.42, -0.1, 0.06, 0.24, 0.55, 0.2],
-    [-0.48, -0.06, 0.08, 0.22, 0.48, -0.28],
-    [-0.02, -0.08, 0.1, 0.22, 0.5, 0.02],
-    [0.18, -0.02, 0.09, 0.2, 0.42, 0.14],
-    [0.34, -0.28, 0.07, 0.2, 0.58, 0.18]
+    [-0.34, -0.18, 0.04, 0.36, 0.58, -0.16],
+    [-0.12, -0.24, 0.02, 0.4, 0.68, -0.05],
+    [0.1, -0.22, 0.0, 0.38, 0.72, 0.06],
+    [0.32, -0.16, 0.05, 0.34, 0.6, 0.14],
+    [-0.46, -0.08, 0.07, 0.28, 0.44, -0.22],
+    [0.46, -0.06, 0.06, 0.26, 0.42, 0.2],
+    [-0.02, -0.08, 0.1, 0.3, 0.48, 0.0],
+    [0.18, -0.1, 0.08, 0.28, 0.5, 0.1]
   ];
   tongues.forEach((spec, i) => {
     const mat = new THREE4.ShaderMaterial({
@@ -2440,7 +2441,7 @@ function updateSequence(time, dt) {
     if (mesh.material.uniforms.uTime) mesh.material.uniforms.uTime.value = time + i * 0.17;
     mesh.material.uniforms.uAmp.value = amp * (0.75 + (i % 3) * 0.12);
   });
-  tear.material.uniforms.uAmp.value = amp * 0.9;
+  tear.visible = false;
   if (bloomPass) bloomPass.strength = 0.08 + state.glow * 0.06 + seq.glow * 0.08;
   eye.materials.shared.uGlow.value = (0.85 + state.glow * 0.12) * (1 + seq.glow * 0.4);
 }
