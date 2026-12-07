@@ -1045,7 +1045,7 @@ float mangekyo(vec2 p, float a0, float pupilR) {
   float inner = pupilR + 0.015;
   float outer = inner + 0.048;
   float annulus = min(r - inner, outer - r);
-  return max(sd, -annulus);
+  return max(sd, annulus);
 }
 
 float tomoeSet(vec2 p, float a0) {
@@ -2200,26 +2200,29 @@ function createFlames() {
     void main() {
       float y = vUv.y;
       float x = vUv.x - 0.5;
-      vec2 q = vec2(x * 2.4 + uSeed, y * 1.8 - uTime * (0.85 + fract(uSeed) * 0.35));
-      float w1 = fbm(q);
-      float w2 = fbm(q * 2.15 + vec2(4.2, w1 * 1.4));
-      float taper = pow(clamp(1.0 - y, 0.0, 1.0), 0.62);
-      float warp = ((w1 - 0.5) * 0.28 + (w2 - 0.5) * 0.1) * (0.35 + taper);
-      float halfW = (0.05 + 0.42 * taper) * (0.72 + 0.38 * w2);
-      float tip = 0.62 + 0.34 * w1;
-      float dx = x - warp;
+      vec2 q = vec2(x * 2.2 + uSeed, y * 2.4 - uTime * (0.9 + fract(uSeed) * 0.25));
+      float n = fbm(q + fbm(q * 1.6) * 0.45);
+      float n2 = fbm(vec2(y * 3.2 - uTime * 1.5, uSeed * 2.0));
+      float t = clamp(y, 0.0, 1.0);
+      float profile = pow(clamp(1.0 - t, 0.0, 1.0), 0.58) * smoothstep(0.0, 0.07, t);
+      float halfW = 0.36 * profile;
+      halfW += (n - 0.5) * 0.07 * profile;
+      float wave = (sin(y * 7.2 - uTime * 2.4 + uSeed) * 0.045 + (n - 0.5) * 0.05) * profile;
+      float tip = 0.8 + 0.18 * n2;
+      float dx = x - wave;
       float sd = abs(dx) - halfW;
       sd = max(sd, y - tip);
-      sd = max(sd, -y + 0.02);
-      float aa = max(fwidth(sd), 0.003);
+      sd = max(sd, -y);
+      float aa = max(fwidth(sd), 0.004);
       float mask = 1.0 - smoothstep(-aa, aa, sd);
-      float edge = 1.0 - smoothstep(0.0, 0.05, halfW - abs(dx));
-      vec3 col = mix(vec3(0.01, 0.0, 0.012), vec3(1.05, 0.06, 0.14), edge);
-      float spark = step(0.972, hash(vec2(floor((x + uSeed) * 16.0), floor((y - uTime * 0.65) * 12.0))));
-      spark *= smoothstep(0.45, 0.85, y) * mask;
-      col += vec3(1.0, 0.24, 0.06) * spark;
+      float inset = halfW - abs(dx);
+      float edge = 1.0 - smoothstep(0.0, 0.055, inset);
+      vec3 col = mix(vec3(0.008, 0.0, 0.01), vec3(0.92, 0.05, 0.12), edge);
+      float spark = step(0.975, hash(vec2(floor((x + uSeed) * 14.0), floor((y - uTime * 0.55) * 11.0))));
+      spark *= smoothstep(0.55, 0.9, y) * mask;
+      col = mix(col, vec3(1.0, 0.32, 0.08), spark);
       float alpha = mask * uAmp;
-      if (alpha < 0.04) discard;
+      if (alpha < 0.05) discard;
       gl_FragColor = vec4(col, alpha);
     }
   `;
@@ -2231,15 +2234,15 @@ function createFlames() {
     }
   `;
   const tongues = [
-    [-0.58, -0.62, 0.02, 0.46, 1.05, -0.22],
-    [-0.34, -0.78, 0.08, 0.38, 1.35, -0.08],
-    [-0.1, -0.88, 0.0, 0.5, 1.5, 0.05],
-    [0.16, -0.8, 0.1, 0.36, 1.42, 0.1],
-    [0.4, -0.66, 0.04, 0.44, 1.18, 0.2],
-    [0.6, -0.5, 0.12, 0.32, 0.95, 0.28],
-    [-0.46, -0.42, 0.16, 0.3, 0.82, -0.16],
-    [0.08, -0.5, 0.18, 0.28, 1.05, 0.02],
-    [0.28, -0.36, 0.2, 0.26, 0.78, 0.14]
+    [-0.34, -0.18, 0.04, 0.32, 0.62, -0.16],
+    [-0.14, -0.28, 0.02, 0.28, 0.78, -0.05],
+    [0.06, -0.32, 0.0, 0.3, 0.86, 0.04],
+    [0.26, -0.22, 0.05, 0.26, 0.7, 0.12],
+    [0.42, -0.1, 0.06, 0.24, 0.55, 0.2],
+    [-0.48, -0.06, 0.08, 0.22, 0.48, -0.28],
+    [-0.02, -0.08, 0.1, 0.22, 0.5, 0.02],
+    [0.18, -0.02, 0.09, 0.2, 0.42, 0.14],
+    [0.34, -0.28, 0.07, 0.2, 0.58, 0.18]
   ];
   tongues.forEach((spec, i) => {
     const mat = new THREE4.ShaderMaterial({
@@ -2424,7 +2427,7 @@ function updateSequence(time, dt) {
   flames.children.forEach((mesh, i) => {
     if (mesh.userData.kind === "ember") {
       const loop = (time * mesh.userData.speed + mesh.userData.phase) % 1;
-      mesh.position.set(mesh.userData.x + Math.sin(time * 1.6 + i) * 0.03, -0.95 + loop * 1.55, 0.26);
+      mesh.position.set(mesh.userData.x + Math.sin(time * 1.6 + i) * 0.03, -0.42 + loop * 0.85, 0.26);
       mesh.material.uniforms.uAmp.value = amp * Math.sin(loop * Math.PI) * 0.95;
       return;
     }
