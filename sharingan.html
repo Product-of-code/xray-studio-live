@@ -2190,41 +2190,48 @@ function createFlames() {
     float fbm(vec2 p){
       float v = 0.0;
       float a = 0.5;
-      for (int i = 0; i < 4; i++) {
+      for (int i = 0; i < 3; i++) {
         v += a * noise(p);
-        p = p * 2.05 + vec2(1.7, 9.2);
+        p = p * 2.03 + vec2(1.7, 9.2);
         a *= 0.5;
       }
       return v;
     }
     void main() {
       float y = vUv.y;
-      float x = (vUv.x - 0.5) * 2.0;
-      vec2 q = vec2(x * 1.4 + uSeed, y * 2.6 - uTime * (1.05 + fract(uSeed) * 0.3));
-      float n = fbm(q + vec2(fbm(q * 1.7), fbm(q * 1.7 + 4.0)) * 0.65);
-      float n2 = fbm(vec2(uSeed, y * 3.0 - uTime * 1.7));
-      float taper = pow(clamp(1.0 - y, 0.0, 1.0), 0.72);
-      float halfW = taper * (0.8 + (n - 0.5) * 0.34);
-      float wave = sin(y * 6.283 - uTime * 3.4 + uSeed * 5.0) * pow(y, 1.35) * 0.55;
-      wave += (n - 0.5) * 0.4 * y;
-      float tip = 0.68 + 0.3 * n2;
-      float dx = x - wave;
-      float sd = abs(dx) - halfW;
-      sd = max(sd, (y - tip) * 1.4);
-      sd = max(sd, -y);
-      float aa = max(fwidth(sd), 0.006);
-      float mask = 1.0 - smoothstep(-aa, aa, sd);
-      float inset = halfW - abs(dx);
-      float edge = 1.0 - smoothstep(0.015, 0.09, inset);
-      vec3 col = mix(vec3(0.004, 0.0, 0.006), vec3(0.55, 0.015, 0.06), edge);
-      float rise = fbm(vec2(dx * 2.2 + uSeed, y * 4.0 - uTime * 2.4));
-      col += vec3(0.18, 0.006, 0.02) * rise * (1.0 - edge);
-      col += vec3(1.0, 0.1, 0.12) * edge * smoothstep(0.72, 1.0, y);
-      float spark = step(0.978, hash(vec2(floor((x + uSeed) * 9.0), floor((y - uTime * 0.5) * 10.0))));
-      spark *= smoothstep(0.6, 0.95, y) * mask;
-      col = mix(col, vec3(1.0, 0.34, 0.08), spark);
-      float alpha = mask * uAmp;
-      if (alpha < 0.05) discard;
+      float x = vUv.x - 0.5;
+      vec2 q = vec2(x * 2.4 + uSeed, y * 1.7 - uTime * 2.35);
+      float n1 = fbm(q);
+      vec2 r = q + vec2(n1 * 1.15, n1 * 0.45) - vec2(0.0, uTime * 0.7);
+      float n2 = fbm(r);
+      float grow = clamp(uAmp, 0.22, 1.0);
+      float ys = clamp(vUv.y / grow, 0.0, 1.2);
+      float curl = sin(ys * 7.5 - uTime * 4.2 + uSeed * 6.0) * pow(ys, 1.7) * 0.14;
+      x += (n2 - 0.5) * 0.22 * smoothstep(0.2, 1.0, ys) + curl;
+      float peak = 0.34;
+      float up = clamp(ys / peak, 0.0, 1.0);
+      float dn = clamp((1.0 - ys) / (1.0 - peak), 0.0, 1.0);
+      float halfW = 0.46 * sqrt(up) * pow(dn, 0.72);
+      float mask = halfW > 0.001 ? clamp((halfW - abs(x)) / halfW, 0.0, 1.0) : 0.0;
+      float lobes = 0.5 + 0.5 * sin(x * 16.0 + n2 * 5.0 + uTime * 3.4 + uSeed);
+      mask *= mix(1.0, smoothstep(0.18, 0.8, lobes), smoothstep(0.62, 0.9, ys));
+      float n = fbm(vec2(x * 3.1 + uSeed, ys * 2.4 - uTime * 2.6));
+      float field = mask * (0.4 + 0.6 * n);
+      float edge = 0.42;
+      float body = smoothstep(edge - 0.02, edge + 0.02, field);
+      float baseFade = smoothstep(0.0, 0.25 * grow, vUv.y);
+      body *= baseFade * (1.0 - smoothstep(grow, grow + 0.02, vUv.y));
+      float glow = smoothstep(edge - 0.2, edge - 0.03, field) * (1.0 - body) * baseFade;
+      glow *= 1.0 - smoothstep(grow, grow + 0.03, vUv.y);
+      float rimW = max(fwidth(field) * 2.6, 0.008);
+      float rim = body * (1.0 - smoothstep(0.0, rimW, field - edge));
+      vec3 black = mix(vec3(0.0196, 0.0, 0.0118), vec3(0.0706, 0.0, 0.0235), n);
+      vec3 hot = mix(vec3(0.769, 0.063, 0.165), vec3(1.0, 0.165, 0.227), smoothstep(0.58, 0.96, vUv.y));
+      vec3 col = mix(black, hot, rim);
+      vec3 glowCol = vec3(0.22, 0.012, 0.03);
+      float alpha = max(body, glow * 0.22);
+      col = mix(glowCol, col, body / max(alpha, 0.0001));
+      if (alpha < 0.03) discard;
       gl_FragColor = vec4(col, alpha);
     }
   `;
@@ -2236,19 +2243,22 @@ function createFlames() {
     }
   `;
   const tongues = [
-    [-0.34, -0.18, 0.04, 0.36, 0.58, -0.16],
-    [-0.12, -0.24, 0.02, 0.4, 0.68, -0.05],
-    [0.1, -0.22, 0.0, 0.38, 0.72, 0.06],
-    [0.32, -0.16, 0.05, 0.34, 0.6, 0.14],
-    [-0.46, -0.08, 0.07, 0.28, 0.44, -0.22],
-    [0.46, -0.06, 0.06, 0.26, 0.42, 0.2],
-    [-0.02, -0.08, 0.1, 0.3, 0.48, 0.0],
-    [0.18, -0.1, 0.08, 0.28, 0.5, 0.1]
+    [-0.28, -0.08, 0.02, 0.42, 0.7, -0.06],
+    [-0.04, -0.12, 0.05, 0.36, 0.4, 0.03],
+    [0.18, -0.04, 0.08, 0.46, 0.82, 0.04],
+    [0.36, -0.12, 0.03, 0.3, 0.42, 0.1],
+    [-0.46, -0.14, 0.01, 0.26, 0.38, -0.1],
+    [0.48, -0.1, 0.04, 0.28, 0.46, 0.12],
+    [0.02, -0.14, 0.0, 0.38, 0.44, 0.0],
+    [-0.16, -0.02, 0.06, 0.28, 0.66, -0.04],
+    [0.26, 0.0, 0.07, 0.24, 0.74, 0.07]
   ];
   tongues.forEach((spec, i) => {
     const mat = new THREE4.ShaderMaterial({
       transparent: true,
       depthWrite: false,
+      depthTest: false,
+      toneMapped: false,
       blending: THREE4.NormalBlending,
       uniforms: {
         uTime: { value: 0 },
@@ -2263,7 +2273,8 @@ function createFlames() {
     mesh.rotation.z = spec[5];
     mesh.userData.kind = "tongue";
     mesh.userData.base = mesh.position.clone();
-    mesh.renderOrder = 14;
+    mesh.userData.height = spec[4];
+    mesh.renderOrder = 20 + i;
     group.add(mesh);
   });
   const emberFrag = `
@@ -2274,7 +2285,7 @@ function createFlames() {
       float d = length(vUv - 0.5);
       float a = smoothstep(0.5, 0.12, d) * uAmp;
       if (a < 0.04) discard;
-      vec3 col = mix(vec3(0.42, 0.02, 0.05), vec3(1.0, 0.3, 0.08), smoothstep(0.32, 0.05, d));
+      vec3 col = mix(vec3(0.72, 0.08, 0.04), vec3(1.0, 0.32, 0.08), smoothstep(0.22, 0.02, d));
       gl_FragColor = vec4(col, a);
     }
   `;
@@ -2282,12 +2293,14 @@ function createFlames() {
     const mat = new THREE4.ShaderMaterial({
       transparent: true,
       depthWrite: false,
+      depthTest: false,
+      toneMapped: false,
       blending: THREE4.NormalBlending,
       uniforms: { uAmp: { value: 0 } },
       vertexShader: vert,
       fragmentShader: emberFrag
     });
-    const size = 0.045 + (i % 3) * 0.018;
+    const size = 0.02 + (i % 3) * 0.006;
     const mesh = new THREE4.Mesh(new THREE4.PlaneGeometry(size, size), mat);
     mesh.userData.kind = "ember";
     mesh.userData.x = -0.55 + (i / 7) * 1.1;
@@ -2354,7 +2367,7 @@ function showTomoe() {
 }
 function updateSequence(time, dt) {
   const phase = params.get("phase");
-  if (phase === "morph" || phase === "star" || phase === "fire") {
+  if (phase === "morph" || phase === "star" || phase === "fire" || phase === "ignite") {
     seq.started = true;
     seq.frame = "iris";
     seq.shake = 0;
@@ -2369,6 +2382,11 @@ function updateSequence(time, dt) {
       seq.morph = 1;
       seq.glow = 0.3;
       seq.fire = 0;
+      seq.push = 0;
+    } else if (phase === "ignite") {
+      seq.morph = 1;
+      seq.fire = 0.34;
+      seq.glow = 0.4;
       seq.push = 0;
     } else {
       seq.morph = 1;
@@ -2428,18 +2446,20 @@ function updateSequence(time, dt) {
   flames.children.forEach((mesh, i) => {
     if (mesh.userData.kind === "ember") {
       const loop = (time * mesh.userData.speed + mesh.userData.phase) % 1;
-      mesh.position.set(mesh.userData.x + Math.sin(time * 1.6 + i) * 0.03, -0.42 + loop * 0.85, 0.26);
+      mesh.position.set(mesh.userData.x + Math.sin(time * 1.6 + i) * 0.02, -0.28 + loop * 0.7, 0.28);
       mesh.material.uniforms.uAmp.value = amp * Math.sin(loop * Math.PI) * 0.95;
       return;
     }
     const base = mesh.userData.base;
+    mesh.scale.y = 1;
     mesh.position.set(
-      base.x + Math.sin(time * 1.3 + i) * 0.015,
-      base.y + Math.sin(time * 1.8 + i * 1.4) * 0.02,
+      base.x + Math.sin(time * 1.3 + i) * 0.01,
+      base.y + Math.sin(time * 1.7 + i) * 0.008,
       base.z
     );
+    mesh.renderOrder = 20 + Math.round(base.z * 40);
     if (mesh.material.uniforms.uTime) mesh.material.uniforms.uTime.value = time + i * 0.17;
-    mesh.material.uniforms.uAmp.value = amp * (0.75 + (i % 3) * 0.12);
+    mesh.material.uniforms.uAmp.value = Math.max(amp, 0.22);
   });
   tear.visible = false;
   if (bloomPass) bloomPass.strength = 0.08 + state.glow * 0.06 + seq.glow * 0.08;
@@ -3165,6 +3185,8 @@ function renderFrame() {
     renderer.render(scene, camera);
     return;
   }
+  const fireOn = flames.visible;
+  if (fireOn) flames.visible = false;
   try {
     scene.traverse(darken);
     bloomComposer.render();
@@ -3172,9 +3194,18 @@ function renderFrame() {
     const bloomTex = bloomPass.renderTargetsHorizontal?.[0]?.texture;
     if (bloomTex) mixPass.uniforms.bloomTexture.value = bloomTex;
     finalComposer.render();
+    if (fireOn) {
+      flames.visible = true;
+      const prevAuto = renderer.autoClear;
+      renderer.autoClear = false;
+      renderer.clearDepth();
+      renderer.render(flames, camera);
+      renderer.autoClear = prevAuto;
+    }
   } catch (err) {
     console.warn(err);
     restore();
+    if (fireOn) flames.visible = true;
     usePost = false;
     renderer.render(scene, camera);
   }
