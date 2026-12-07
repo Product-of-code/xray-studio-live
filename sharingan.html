@@ -1024,23 +1024,28 @@ float tomoe(vec2 p, float a0) {
 }
 
 float blade(vec2 p, float a0) {
-  float r = length(p);
-  float a = atan(p.y, p.x) - a0;
-  a = atan(sin(a), cos(a));
-  float curved = a - (r - 0.5) * 1.15;
-  float along = clamp((r - 0.34) / 0.56, 0.0, 1.0);
-  float halfA = sin(along * 3.14159) * 0.46;
-  float dA = abs(curved) - halfA;
-  float dR = max(0.33 - r, r - 0.94);
-  return max(dA * max(r, 0.22), dR);
+  float c = cos(a0);
+  float s = sin(a0);
+  vec2 q = vec2(c * p.x + s * p.y, -s * p.x + c * p.y);
+  q.y -= q.x * abs(q.x) * 0.13;
+  float L = 0.94;
+  float W = 0.085;
+  float R = (L * L + W * W) / (2.0 * W);
+  float off = R - W;
+  float d1 = length(q - vec2(0.0, off)) - R;
+  float d2 = length(q + vec2(0.0, off)) - R;
+  return max(d1, d2);
 }
 
-float mangekyo(vec2 p, float a0) {
+float mangekyo(vec2 p, float a0, float pupilR) {
   float sd = blade(p, a0);
+  sd = min(sd, blade(p, a0 + 1.047198));
   sd = min(sd, blade(p, a0 + 2.094395));
-  sd = min(sd, blade(p, a0 + 4.188790));
-  sd = max(sd, 0.36 - length(p));
-  return sd;
+  float r = length(p);
+  float inner = pupilR + 0.015;
+  float outer = inner + 0.048;
+  float annulus = min(r - inner, outer - r);
+  return max(sd, -annulus);
 }
 
 float tomoeSet(vec2 p, float a0) {
@@ -1110,7 +1115,7 @@ void main() {
   float spread = mix(1.0, 0.55, smoothstep(0.0, 0.65, morph));
   vec2 pTomoe = vec2(cos(ta * spread), sin(ta * spread)) * tr;
   float tomoeMark = sdfMask(tomoeSet(pTomoe, uPattern));
-  float starMark = sdfMask(mangekyo(p0, uPattern * 0.35));
+  float starMark = sdfMask(mangekyo(p0, uPattern * 0.35, pupil * 0.78));
   float ring = abs(rad0 - 0.64) - 0.011;
   float mark = mix(max(tomoeMark, sdfMask(ring)), starMark, smoothstep(0.15, 0.85, morph));
   float light = 0.64 + 0.42 * wrap + 0.14 * rimL;
