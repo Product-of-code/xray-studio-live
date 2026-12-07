@@ -2173,9 +2173,8 @@ var sawFace = false;
 function kickSpin() {
   spinBoost = Math.max(spinBoost, 6.2);
 }
-var seq = { mode: "tomoe", t: 0, morph: 0, push: 0, shake: 0, fire: 0, glow: 0, started: false };
+var seq = { mode: "tomoe", t: 0, morph: 0, push: 0, shake: 0, fire: 0, glow: 0, started: false, frame: "" };
 function createFlames() {
-  const count = 12;
   const group = new THREE4.Group();
   const frag = `
     precision highp float;
@@ -2188,22 +2187,39 @@ function createFlames() {
       float a = hash(i), b = hash(i + vec2(1.0, 0.0)), c = hash(i + vec2(0.0, 1.0)), d = hash(i + vec2(1.0, 1.0));
       return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
     }
+    float fbm(vec2 p){
+      float v = 0.0;
+      float a = 0.5;
+      for (int i = 0; i < 4; i++) {
+        v += a * noise(p);
+        p = p * 2.05 + vec2(1.7, 9.2);
+        a *= 0.5;
+      }
+      return v;
+    }
     void main() {
-      vec2 uv = vUv;
-      float n = noise(vec2(uv.x * 4.0 + uSeed, uv.y * 6.0 - uTime * 1.6));
-      float n2 = noise(vec2(uv.x * 8.0 - uTime, uv.y * 3.0 + uSeed));
-      float wob = (n - 0.5) * 0.22 + (n2 - 0.5) * 0.08;
-      float width = mix(0.42, 0.05, pow(uv.y, 0.85)) + wob;
-      float d = abs(uv.x - 0.5);
-      float body = smoothstep(width, width * 0.35, d);
-      body *= smoothstep(0.0, 0.08, uv.y) * smoothstep(1.05, 0.62, uv.y);
-      float core = smoothstep(width * 0.62, width * 0.12, d) * body;
-      float edge = clamp(body - core, 0.0, 1.0);
-      vec3 col = vec3(0.01, 0.0, 0.012) * core;
-      col += vec3(0.26, 0.012, 0.03) * edge;
-      col += vec3(0.08, 0.0, 0.02) * edge * n;
-      float alpha = (core * 0.94 + edge * 0.8) * uAmp;
-      if (alpha < 0.03) discard;
+      float y = vUv.y;
+      float x = vUv.x - 0.5;
+      vec2 q = vec2(x * 2.4 + uSeed, y * 1.8 - uTime * (0.85 + fract(uSeed) * 0.35));
+      float w1 = fbm(q);
+      float w2 = fbm(q * 2.15 + vec2(4.2, w1 * 1.4));
+      float taper = pow(clamp(1.0 - y, 0.0, 1.0), 0.62);
+      float warp = ((w1 - 0.5) * 0.28 + (w2 - 0.5) * 0.1) * (0.35 + taper);
+      float halfW = (0.05 + 0.42 * taper) * (0.72 + 0.38 * w2);
+      float tip = 0.62 + 0.34 * w1;
+      float dx = x - warp;
+      float sd = abs(dx) - halfW;
+      sd = max(sd, y - tip);
+      sd = max(sd, -y + 0.02);
+      float aa = max(fwidth(sd), 0.003);
+      float mask = 1.0 - smoothstep(-aa, aa, sd);
+      float edge = 1.0 - smoothstep(0.0, 0.05, halfW - abs(dx));
+      vec3 col = mix(vec3(0.01, 0.0, 0.012), vec3(1.05, 0.06, 0.14), edge);
+      float spark = step(0.972, hash(vec2(floor((x + uSeed) * 16.0), floor((y - uTime * 0.65) * 12.0))));
+      spark *= smoothstep(0.45, 0.85, y) * mask;
+      col += vec3(1.0, 0.24, 0.06) * spark;
+      float alpha = mask * uAmp;
+      if (alpha < 0.04) discard;
       gl_FragColor = vec4(col, alpha);
     }
   `;
@@ -2214,23 +2230,67 @@ function createFlames() {
       gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
     }
   `;
-  for (let i = 0; i < count; i += 1) {
+  const tongues = [
+    [-0.58, -0.62, 0.02, 0.46, 1.05, -0.22],
+    [-0.34, -0.78, 0.08, 0.38, 1.35, -0.08],
+    [-0.1, -0.88, 0.0, 0.5, 1.5, 0.05],
+    [0.16, -0.8, 0.1, 0.36, 1.42, 0.1],
+    [0.4, -0.66, 0.04, 0.44, 1.18, 0.2],
+    [0.6, -0.5, 0.12, 0.32, 0.95, 0.28],
+    [-0.46, -0.42, 0.16, 0.3, 0.82, -0.16],
+    [0.08, -0.5, 0.18, 0.28, 1.05, 0.02],
+    [0.28, -0.36, 0.2, 0.26, 0.78, 0.14]
+  ];
+  tongues.forEach((spec, i) => {
     const mat = new THREE4.ShaderMaterial({
       transparent: true,
       depthWrite: false,
       blending: THREE4.NormalBlending,
       uniforms: {
         uTime: { value: 0 },
-        uSeed: { value: i * 1.37 + 0.2 },
+        uSeed: { value: i * 1.71 + 0.35 },
         uAmp: { value: 0 }
       },
       vertexShader: vert,
       fragmentShader: frag
     });
-    const h = 0.85 + (i % 4) * 0.22;
-    const mesh = new THREE4.Mesh(new THREE4.PlaneGeometry(0.34 + (i % 3) * 0.1, h), mat);
-    mesh.position.set(((i % 5) - 2) * 0.16, -0.35 + (i % 4) * 0.12, (i % 3) * 0.16);
+    const mesh = new THREE4.Mesh(new THREE4.PlaneGeometry(spec[3], spec[4]), mat);
+    mesh.position.set(spec[0], spec[1], spec[2]);
+    mesh.rotation.z = spec[5];
+    mesh.userData.kind = "tongue";
+    mesh.userData.base = mesh.position.clone();
     mesh.renderOrder = 14;
+    group.add(mesh);
+  });
+  const emberFrag = `
+    precision highp float;
+    uniform float uAmp;
+    varying vec2 vUv;
+    void main() {
+      float d = length(vUv - 0.5);
+      float a = smoothstep(0.5, 0.12, d) * uAmp;
+      if (a < 0.04) discard;
+      vec3 col = mix(vec3(0.42, 0.02, 0.05), vec3(1.0, 0.3, 0.08), smoothstep(0.32, 0.05, d));
+      gl_FragColor = vec4(col, a);
+    }
+  `;
+  for (let i = 0; i < 8; i += 1) {
+    const mat = new THREE4.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: THREE4.NormalBlending,
+      uniforms: { uAmp: { value: 0 } },
+      vertexShader: vert,
+      fragmentShader: emberFrag
+    });
+    const size = 0.045 + (i % 3) * 0.018;
+    const mesh = new THREE4.Mesh(new THREE4.PlaneGeometry(size, size), mat);
+    mesh.userData.kind = "ember";
+    mesh.userData.x = -0.55 + (i / 7) * 1.1;
+    mesh.userData.speed = 0.22 + (i % 4) * 0.07;
+    mesh.userData.phase = i * 0.37;
+    mesh.position.set(mesh.userData.x, -0.7, 0.24);
+    mesh.renderOrder = 15;
     group.add(mesh);
   }
   group.renderOrder = 14;
@@ -2239,11 +2299,30 @@ function createFlames() {
 }
 var flames = createFlames();
 var tear = new THREE4.Mesh(
-  new THREE4.PlaneGeometry(0.045, 0.32),
-  new THREE4.MeshBasicMaterial({ color: 0x7a1024, transparent: true, opacity: 0, depthWrite: false })
+  new THREE4.PlaneGeometry(0.16, 0.34),
+  new THREE4.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE4.NormalBlending,
+    uniforms: { uAmp: { value: 0 } },
+    vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `
+      precision highp float;
+      uniform float uAmp;
+      varying vec2 vUv;
+      void main() {
+        float y = vUv.y;
+        float halfW = mix(0.05, 0.16, smoothstep(0.08, 0.62, y)) * smoothstep(0.98, 0.58, y);
+        float sd = abs(vUv.x - 0.5) - halfW;
+        float a = (1.0 - smoothstep(0.0, 0.02, sd)) * smoothstep(0.0, 0.06, y) * uAmp;
+        if (a < 0.03) discard;
+        vec3 col = mix(vec3(0.62, 0.03, 0.07), vec3(0.16, 0.0, 0.03), smoothstep(0.25, 0.85, y));
+        gl_FragColor = vec4(col, a);
+      }
+    `
+  })
 );
-tear.position.set(0.08, -0.62, 1.05);
-tear.scale.set(0.45, 0.55, 1);
+tear.position.set(0.12, -0.64, 0.9);
 tear.renderOrder = 13;
 eye.gaze.add(tear);
 function syncSeqButton() {
@@ -2266,17 +2345,19 @@ function showTomoe() {
   seq.glow = 0;
   seq.push = 0;
   seq.shake = 0;
+  seq.frame = "";
   syncSeqButton();
 }
 function updateSequence(time, dt) {
   const phase = params.get("phase");
   if (phase === "morph" || phase === "star" || phase === "fire") {
     seq.started = true;
+    seq.frame = "iris";
+    seq.shake = 0;
     if (phase === "morph") {
       seq.morph = 0.5;
       seq.glow = 1;
-      seq.push = 0.4;
-      seq.shake = 0.025;
+      seq.push = 0;
       seq.fire = 0;
       spinBoost = Math.max(spinBoost, 9);
     } else if (phase === "star") {
@@ -2285,13 +2366,11 @@ function updateSequence(time, dt) {
       seq.glow = 0.3;
       seq.fire = 0;
       seq.push = 0;
-      seq.shake = 0;
     } else {
       seq.morph = 1;
       seq.fire = 1;
       seq.glow = 0.75;
-      seq.push = 0.15;
-      seq.shake = 0;
+      seq.push = 0;
     }
   } else if (seq.mode === "play") {
     seq.t += dt;
@@ -2340,14 +2419,25 @@ function updateSequence(time, dt) {
   const viewDir = camera.position.clone();
   const viewLen = viewDir.length() || 1;
   viewDir.multiplyScalar(1 / viewLen);
-  flames.position.copy(viewDir).multiplyScalar(1.65);
+  flames.position.copy(viewDir).multiplyScalar(1.16);
   flames.quaternion.copy(camera.quaternion);
   flames.children.forEach((mesh, i) => {
-    mesh.material.uniforms.uTime.value = time + i * 0.17;
-    mesh.material.uniforms.uAmp.value = amp * (0.65 + (i % 3) * 0.15);
-    mesh.position.y = -0.05 + Math.sin(time * 1.4 + i) * 0.08 + (i % 4) * 0.04;
+    if (mesh.userData.kind === "ember") {
+      const loop = (time * mesh.userData.speed + mesh.userData.phase) % 1;
+      mesh.position.set(mesh.userData.x + Math.sin(time * 1.6 + i) * 0.03, -0.95 + loop * 1.55, 0.26);
+      mesh.material.uniforms.uAmp.value = amp * Math.sin(loop * Math.PI) * 0.95;
+      return;
+    }
+    const base = mesh.userData.base;
+    mesh.position.set(
+      base.x + Math.sin(time * 1.3 + i) * 0.015,
+      base.y + Math.sin(time * 1.8 + i * 1.4) * 0.02,
+      base.z
+    );
+    if (mesh.material.uniforms.uTime) mesh.material.uniforms.uTime.value = time + i * 0.17;
+    mesh.material.uniforms.uAmp.value = amp * (0.75 + (i % 3) * 0.12);
   });
-  tear.material.opacity = amp * 0.8;
+  tear.material.uniforms.uAmp.value = amp * 0.9;
   if (bloomPass) bloomPass.strength = 0.08 + state.glow * 0.06 + seq.glow * 0.08;
   eye.materials.shared.uGlow.value = (0.85 + state.glow * 0.12) * (1 + seq.glow * 0.4);
 }
@@ -2660,6 +2750,33 @@ function readPreviewFace() {
     span: Number.isFinite(span) ? span : 0
   };
 }
+var seqCam = { dir: null, base: 0 };
+function applySequenceCamera(time) {
+  const hold = params.has("phase") || seq.push > 0.001 || seq.shake > 0.0004;
+  if (!hold) {
+    if (seqCam.dir) {
+      camera.position.copy(controls.target).addScaledVector(seqCam.dir, seqCam.base);
+      seqCam.dir = null;
+    }
+    return;
+  }
+  if (!seqCam.dir) {
+    const offset = camera.position.clone().sub(controls.target);
+    seqCam.base = Math.max(offset.length(), 1);
+    seqCam.dir = offset.lengthSq() > 1e-8 ? offset.normalize() : new THREE4.Vector3(0, 0.02, 1);
+  }
+  const irisDist = fitDistance(0.58, 0.08);
+  let desired = Math.max(irisDist, seqCam.base * (1 - Math.min(seq.push, 0.62)));
+  let dir = seqCam.dir;
+  if (seq.frame === "iris") {
+    desired = irisDist;
+    dir = new THREE4.Vector3(0, 0.02, 1).normalize();
+  }
+  camera.position.copy(controls.target).addScaledVector(dir, desired);
+  camera.position.x += Math.sin(time * 47) * seq.shake;
+  camera.position.y += Math.cos(time * 31) * seq.shake * 0.6;
+  camera.lookAt(controls.target);
+}
 function fitDistance(radius, margin) {
   const tanV = Math.tan(THREE4.MathUtils.degToRad(camera.fov * 0.5));
   const tanH = tanV * Math.max(camera.aspect || 1, 0.05);
@@ -2963,7 +3080,10 @@ function updateEye(time, dt) {
     aimY = cursor.y;
   } else if (!state.webcam && state.gaze) {
     const look = Number(params.get("look"));
-    if (Number.isFinite(look)) {
+    if (params.has("phase")) {
+      aimX = 0;
+      aimY = 0;
+    } else if (Number.isFinite(look)) {
       aimX = look;
       aimY = Number(params.get("looky")) || 0.06;
     } else if (!reduceMotion) {
@@ -2990,16 +3110,11 @@ function updateEye(time, dt) {
   spinBoost *= Math.exp(-dt * 1.4);
   patternAngle += (baseRate + spinBoost) * dt;
   eye.materials.iris.uniforms.uPattern.value = patternAngle;
-  if (seq.push > 0.001 || seq.shake > 0.0004) {
-    const len = camera.position.length() || 1;
-    camera.position.addScaledVector(camera.position, -seq.push / len);
-    camera.position.x += Math.sin(time * 47) * seq.shake;
-    camera.position.y += Math.cos(time * 31) * seq.shake * 0.6;
-  }
+  applySequenceCamera(time);
   if (backdrop.material.uniforms.uTime) backdrop.material.uniforms.uTime.value = time;
   embers.update(time, state.embers);
   bokeh.update(time, state.embers);
-  if (time > saccade.next && !reduceMotion) {
+  if (!params.has("phase") && time > saccade.next && !reduceMotion) {
     const big = Math.random() < 0.3;
     saccade.x = (Math.random() - 0.5) * (big ? 0.46 : 0.08);
     saccade.y = (Math.random() - 0.5) * (big ? 0.24 : 0.05);
@@ -3019,7 +3134,7 @@ function updateEye(time, dt) {
   eye.materials.iris.uniforms.uPupil.value = pupil;
   const aperture = pupil * eye.irisRadius;
   eye.pupil.scale.set(aperture, aperture, 1);
-  if (state.blinks && !reduceMotion) {
+  if (state.blinks && !reduceMotion && !params.has("phase")) {
     if (time > blink.next) {
       blink.closing = true;
       blink.t = 0;
@@ -3134,11 +3249,12 @@ if (params.has("yaw")) {
   }
 }
 if (params.get("close") === "1") {
-  const deg = Number(params.get("yaw")) || 12;
+  const deg = Number(params.get("yaw")) || 0;
   const rad = deg * Math.PI / 180;
-  const dist = 3.05;
-  camera.position.set(Math.sin(rad) * dist, dist * 0.06, Math.cos(rad) * dist);
-  controls.minDistance = 1.4;
+  const dist = fitDistance(0.58, 0.08);
+  camera.position.set(Math.sin(rad) * dist, dist * 0.03, Math.cos(rad) * dist);
+  controls.target.set(0, 0, 0);
+  controls.minDistance = dist * 0.85;
   controls.autoRotate = false;
   controls.update();
 }
