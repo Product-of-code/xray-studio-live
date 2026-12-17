@@ -4319,6 +4319,7 @@ var bloomComposer;
 var finalComposer;
 var mixPass;
 var swirlPass = null;
+var renderKamuiEyeMask = function () {};
 var gradePass = null;
 var swirlCenter = new THREE4.Vector3();
 var usePost = true;
@@ -4364,6 +4365,7 @@ try {
   swirlPass = new ShaderPass(new THREE4.ShaderMaterial({
     uniforms: {
       tDiffuse: { value: null },
+      uEye: { value: null },
       uCenter: { value: new THREE4.Vector2(0.5, 0.5) },
       uTime: { value: 0 },
       uKamuiTime: { value: 0 },
@@ -4374,6 +4376,7 @@ try {
     fragmentShader: `
       precision highp float;
       uniform sampler2D tDiffuse;
+      uniform sampler2D uEye;
       uniform vec2 uCenter;
       uniform float uTime;
       uniform float uKamuiTime;
@@ -4388,54 +4391,108 @@ try {
       }
       float fbm(vec2 p){ float v=0.0; float a=0.5; for(int i=0;i<4;i++){ v+=a*noise(p); p=p*2.03+vec2(1.7,9.2); a*=0.5;} return v; }
       void main() {
+        vec3 src = texture2D(tDiffuse, vUv).rgb;
+        float eyeM = texture2D(uEye, vUv).r;
+        eyeM = max(eyeM, texture2D(uEye, vUv + vec2(0.01, 0.0)).r);
+        eyeM = max(eyeM, texture2D(uEye, vUv - vec2(0.01, 0.0)).r);
+        eyeM = max(eyeM, texture2D(uEye, vUv + vec2(0.0, 0.012)).r);
+        eyeM = max(eyeM, texture2D(uEye, vUv - vec2(0.0, 0.012)).r);
+        eyeM = max(eyeM, texture2D(uEye, vUv + vec2(0.008, 0.008)).r);
+        eyeM = max(eyeM, texture2D(uEye, vUv - vec2(0.008, 0.008)).r);
+        float protect = smoothstep(0.35, 0.7, eyeM);
         float t = uKamuiTime;
-        float beat1 = smoothstep(0.0, 0.05, t) * (1.0 - smoothstep(0.28, 0.46, t));
-        float ramp = smoothstep(0.4, 1.25, t);
-        float power = clamp(ramp, 0.0, 1.0) * uStrength;
+        float glassBeat = smoothstep(0.0, 0.07, t) * (1.0 - smoothstep(0.38, 0.58, t));
+        float power = smoothstep(0.3, 1.05, t) * uStrength;
         vec2 d = vUv - uCenter;
         d.x *= uAspect;
-        float r = length(d);
-        vec2 radDir = d / max(r, 0.0008);
-        float ringR = clamp(t / 0.42, 0.0, 1.0) * 0.7;
-        float ripple = sin((r - ringR) * 58.0) * exp(-abs(r - ringR) * 22.0) * beat1;
-        float twist = power * 5.4 * exp(-r * 1.25);
+        float rad = max(length(d), 0.0008);
+        vec2 dir = d / rad;
+        float ringR = clamp(t / 0.5, 0.0, 1.0) * 1.2;
+        float band = exp(-pow((rad - ringR) * 2.6, 2.0)) * glassBeat;
+        float twist = power * (2.55 * log(max(rad, 0.02)) - uTime * 1.15);
         float c = cos(twist);
         float s = sin(twist);
         vec2 spun = vec2(c * d.x - s * d.y, s * d.x + c * d.y);
-        float pull = power * 0.26 * exp(-r * 1.05);
-        spun *= (1.0 - pull);
-        spun += radDir * ripple * 0.02;
-        float chroma = power * 0.0045 * smoothstep(0.03, 0.3, r) * exp(-r * 0.8);
-        vec2 cdir = spun / max(length(spun), 0.0008);
-        vec2 spunR = spun + cdir * chroma;
-        vec2 spunB = spun - cdir * chroma;
+        float pull = power * 0.48 * smoothstep(0.0, 0.2, rad);
+        spun *= 1.0 - pull * exp(-rad * 0.28);
+        spun += dir * band * 0.055;
         spun.x /= uAspect;
-        spunR.x /= uAspect;
-        spunB.x /= uAspect;
-        vec2 uv = clamp(uCenter + spun, 0.001, 0.999);
-        vec2 uvR = clamp(uCenter + spunR, 0.001, 0.999);
-        vec2 uvB = clamp(uCenter + spunB, 0.001, 0.999);
-        vec3 col = vec3(texture2D(tDiffuse, uvR).r, texture2D(tDiffuse, uv).g, texture2D(tDiffuse, uvB).b);
-        float spin = t * 0.35;
-        float cs = cos(spin);
-        float ss = sin(spin);
-        vec2 smoked = vec2(cs * d.x - ss * d.y, ss * d.x + cs * d.y);
-        float n = fbm(smoked * 1.7 + vec2(t * 0.07, -t * 0.1));
-        float wisps = smoothstep(0.36, 0.7, n);
-        vec3 mist = mix(vec3(0.16, 0.28, 0.32), vec3(0.42, 0.62, 0.68), wisps);
-        float sceneLum = dot(col, vec3(0.299, 0.587, 0.114));
-        float cover = power * (0.58 + 0.28 * wisps) * (1.0 - smoothstep(0.02, 0.42, sceneLum));
-        col = mix(col, mist, clamp(cover, 0.0, 0.8));
-        vec3 src = texture2D(tDiffuse, vUv).rgb;
-        col = mix(col, src, smoothstep(0.03, 0.0, r));
-        float glassy = beat1 * exp(-abs(r - ringR) * 16.0);
-        col += vec3(0.58, 0.76, 0.84) * glassy * 0.26;
+        vec2 uv = uCenter + spun;
+        vec2 uvR = uv + dir * power * 0.0035;
+        vec2 uvB = uv - dir * power * 0.0035;
+        vec3 col = vec3(
+          texture2D(tDiffuse, clamp(uvR, 0.0, 1.0)).r,
+          texture2D(tDiffuse, clamp(uv, 0.0, 1.0)).g,
+          texture2D(tDiffuse, clamp(uvB, 0.0, 1.0)).b
+        );
+        float ang = atan(spun.y, spun.x);
+        float lg = log(max(length(spun), 0.02));
+        float streak = fbm(vec2(ang * 1.35 - uTime * 0.22, lg * 3.1 - uTime * 0.4));
+        vec3 air = mix(vec3(0.016, 0.027, 0.039), vec3(0.047, 0.094, 0.118), smoothstep(0.38, 0.86, streak));
+        float lum = dot(col, vec3(0.299, 0.587, 0.114));
+        float dusk = (1.0 - smoothstep(0.012, 0.26, lum)) * power;
+        col = mix(col, air, dusk * 0.82);
+        col += vec3(0.18, 0.30, 0.34) * band * 0.28;
+        col = mix(col, src, protect);
         gl_FragColor = vec4(col, 1.0);
       }
     `
   }), "tDiffuse");
   swirlPass.enabled = false;
   finalComposer.addPass(swirlPass);
+  var kamuiEyeTarget = new THREE4.WebGLRenderTarget(Math.max(1, window.innerWidth), Math.max(1, window.innerHeight), {
+    depthBuffer: true,
+    stencilBuffer: false
+  });
+  kamuiEyeTarget.texture.generateMipmaps = false;
+  kamuiEyeTarget.texture.minFilter = THREE4.LinearFilter;
+  kamuiEyeTarget.texture.magFilter = THREE4.LinearFilter;
+  var kamuiMaskMat = new THREE4.MeshBasicMaterial({
+    color: 0xffffff,
+    toneMapped: false,
+    depthTest: true,
+    depthWrite: true,
+    side: THREE4.DoubleSide
+  });
+  var _kamuiClear = new THREE4.Color();
+  swirlPass.uniforms.uEye.value = kamuiEyeTarget.texture;
+  renderKamuiEyeMask = function () {
+    const pr = renderer.getPixelRatio();
+    const w = Math.max(1, Math.floor(renderer.domElement.width || window.innerWidth * pr));
+    const h = Math.max(1, Math.floor(renderer.domElement.height || window.innerHeight * pr));
+    if (kamuiEyeTarget.width !== w || kamuiEyeTarget.height !== h) kamuiEyeTarget.setSize(w, h);
+    const hidden = [];
+    scene.children.forEach((child) => {
+      if (child !== eye.gaze && child.visible) {
+        hidden.push(child);
+        child.visible = false;
+      }
+    });
+    const savedMats = [];
+    eye.gaze.traverse((obj) => {
+      if (!obj.isMesh) return;
+      savedMats.push([obj, obj.material, obj.frustumCulled, obj.visible]);
+      obj.material = kamuiMaskMat;
+      obj.frustumCulled = false;
+      obj.visible = true;
+    });
+    renderer.getClearColor(_kamuiClear);
+    const prevAlpha = renderer.getClearAlpha();
+    const prevTarget = renderer.getRenderTarget();
+    renderer.setRenderTarget(kamuiEyeTarget);
+    renderer.setClearColor(0x000000, 1);
+    renderer.clear(true, true, true);
+    renderer.render(scene, camera);
+    renderer.setRenderTarget(prevTarget);
+    renderer.setClearColor(_kamuiClear, prevAlpha);
+    savedMats.forEach(([obj, material, culled, visible]) => {
+      obj.material = material;
+      obj.frustumCulled = culled;
+      obj.visible = visible;
+    });
+    hidden.forEach((child) => { child.visible = true; });
+    swirlPass.uniforms.uEye.value = kamuiEyeTarget.texture;
+  }
   finalComposer.addPass(new OutputPass());
 } catch (err) {
   console.warn(err);
@@ -5042,9 +5099,12 @@ function renderFrame() {
     powers.flock.visible = false;
   }
   try {
+    const kamuiLive = Boolean(swirlPass && swirlPass.enabled);
+    if (kamuiLive) eye.gaze.visible = false;
     scene.traverse(darken);
     bloomComposer.render();
     restore();
+    if (kamuiLive) eye.gaze.visible = true;
     if (fireOn) {
       flames.visible = true;
       if (hug) hug.visible = true;
@@ -5057,9 +5117,27 @@ function renderFrame() {
     }
     const bloomTex = bloomPass.renderTargetsHorizontal?.[0]?.texture;
     if (bloomTex) mixPass.uniforms.bloomTexture.value = bloomTex;
+    if (kamuiLive) eye.gaze.visible = false;
     finalComposer.render();
+    if (kamuiLive) {
+      eye.gaze.visible = true;
+      const hidden = [];
+      scene.children.forEach((child) => {
+        if (child !== eye.gaze && !child.isLight && child.visible) {
+          hidden.push(child);
+          child.visible = false;
+        }
+      });
+      const prevAuto = renderer.autoClear;
+      renderer.autoClear = false;
+      renderer.clearDepth();
+      renderer.render(scene, camera);
+      renderer.autoClear = prevAuto;
+      hidden.forEach((child) => { child.visible = true; });
+    }
   } catch (err) {
     console.warn(err);
+    eye.gaze.visible = true;
     restore();
     if (fireOn) {
       flames.visible = true;
