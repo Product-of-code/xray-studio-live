@@ -2769,9 +2769,7 @@ function buildSusanooV15() {
       vec3 col = texture2D(uMap, uv).rgb;
       float mag = smoothstep(0.10, 0.42, col.r - col.g) * smoothstep(0.06, 0.32, col.b - col.g);
       col.r = mix(col.r, min(col.r, col.b * 0.55), mag);
-      col = pow(max(col, vec3(0.0)), vec3(0.78));
-      col *= 1.42;
-      col = min(col, vec3(0.85, 0.82, 0.92));
+      col *= uGain;
       vec2 figUv = uv - vec2(0.512, 0.205);
       float fig = smoothstep(0.20, 0.045, length(figUv * vec2(2.15, 1.05)));
       float ref = smoothstep(0.10, 0.02, length((uv - vec2(0.512, 0.07)) * vec2(2.6, 1.35)));
@@ -2847,21 +2845,21 @@ function buildSusanooV15() {
   const susanoo = new THREE4.Group();
   const shrine = makePlate(shrineMap, plateFrag);
   shrine.userData.kind = "shrine";
-  shrine.userData.z = -12.5;
+  shrine.userData.behind = 6.2;
   shrine.userData.shift = 0.16;
-  shrine.userData.pad = 1.22;
+  shrine.userData.pad = 1.16;
   shrine.renderOrder = -30;
   const samurai = makePlate(samuraiMap, plateFrag);
   samurai.userData.kind = "samurai";
-  samurai.userData.z = -6.6;
-  samurai.userData.shift = 0.4;
-  samurai.userData.pad = 1.18;
+  samurai.userData.behind = 3.6;
+  samurai.userData.shift = 0.38;
+  samurai.userData.pad = 1.12;
   samurai.renderOrder = -14;
   const echo = makePlate(samuraiMap, echoFrag);
   echo.userData.kind = "echo";
-  echo.userData.z = -4.7;
-  echo.userData.shift = 0.62;
-  echo.userData.pad = 1.2;
+  echo.userData.behind = 2.5;
+  echo.userData.shift = 0.55;
+  echo.userData.pad = 1.14;
   echo.renderOrder = -8;
   susanoo.add(shrine, samurai, echo);
 
@@ -2912,70 +2910,99 @@ function buildSusanooV15() {
       toneMapped: false
     });
   }
-  function ribGeometry(rx, rz, tube, sweep) {
-    const pts = [];
-    const n = 16;
-    for (let i = 0; i <= n; i += 1) {
-      const a = -sweep * 0.5 + sweep * (i / n);
-      pts.push(new THREE4.Vector3(Math.sin(a) * rx, 0, -Math.cos(a) * rz));
+  function ribbonGeometry(curve, widthAt) {
+    const segments = 36;
+    const frames = curve.computeFrenetFrames(segments, false);
+    const positions = [];
+    const uvs = [];
+    const indices = [];
+    for (let i = 0; i <= segments; i += 1) {
+      const t = i / segments;
+      const p = curve.getPointAt(t);
+      const side = frames.binormals[i];
+      const w = widthAt(t);
+      positions.push(p.x + side.x * w, p.y + side.y * w, p.z + side.z * w);
+      positions.push(p.x - side.x * w, p.y - side.y * w, p.z - side.z * w);
+      uvs.push(t, 1, t, 0);
     }
-    return new THREE4.TubeGeometry(new THREE4.CatmullRomCurve3(pts), 22, tube, 5, false);
+    for (let i = 0; i < segments; i += 1) {
+      const a = i * 2;
+      indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+    }
+    const geo = new THREE4.BufferGeometry();
+    geo.setAttribute("position", new THREE4.Float32BufferAttribute(positions, 3));
+    geo.setAttribute("uv", new THREE4.Float32BufferAttribute(uvs, 2));
+    geo.setIndex(indices);
+    geo.computeVertexNormals();
+    return geo;
+  }
+  const ribbonFrag = `
+    precision highp float;
+    uniform float uTime;
+    uniform float uGain;
+    varying vec2 vUv;
+    ${NOISE}
+    void main() {
+      float across = abs(vUv.y - 0.5) * 2.0;
+      float edge = smoothstep(1.0, 0.12, across);
+      float taper = smoothstep(0.0, 0.08, vUv.x) * smoothstep(1.0, 0.9, vUv.x);
+      float n = fbm(vec2(vUv.x * 3.2 - uTime * 0.85, vUv.y * 1.4));
+      float hot = smoothstep(0.35, 0.82, n);
+      vec3 col = mix(vec3(0.05, 0.01, 0.14), vec3(0.14, 0.035, 0.38), hot);
+      col = clamp(col, vec3(0.0), vec3(0.20, 0.06, 0.48));
+      float a = edge * taper * (0.28 + 0.5 * hot) * uGain;
+      if (a < 0.03) discard;
+      gl_FragColor = vec4(col, a);
+    }
+  `;
+  function ribbonMaterial() {
+    return new THREE4.ShaderMaterial({
+      uniforms: { uTime: { value: 0 }, uGain: { value: 0 } },
+      vertexShader: plateVert,
+      fragmentShader: ribbonFrag,
+      transparent: true,
+      depthWrite: false,
+      depthTest: false,
+      side: THREE4.DoubleSide,
+      toneMapped: false
+    });
+  }
+  function ribbonCurve(bulge, wave) {
+    const pts = [];
+    for (let i = 0; i <= 12; i += 1) {
+      const t = i / 12;
+      const y = -1 + t * 2;
+      const x = Math.sin(t * Math.PI) * bulge + Math.sin(t * Math.PI * 2.0) * wave;
+      const z = Math.sin(t * Math.PI) * 0.12;
+      pts.push(new THREE4.Vector3(x, y, z));
+    }
+    return new THREE4.CatmullRomCurve3(pts);
   }
   const ribGroup = new THREE4.Group();
   ribGroup.userData.kind = "ribgroup";
   const ribs = [];
-  const ribCount = 9;
-  for (let i = 0; i < ribCount; i += 1) {
-    const t = i / (ribCount - 1);
-    const y = 1.12 - t * 2.15;
-    const belly = Math.sin(t * Math.PI);
-    const rx = 1.42 + belly * 0.48;
-    const rz = 0.82 + belly * 0.28;
-    const tube = 0.04 + belly * 0.02;
-    const mesh = new THREE4.Mesh(ribGeometry(rx, rz, tube, 2.15), energyMat());
-    mesh.position.y = y;
-    mesh.userData.kind = "rib";
-    mesh.userData.delay = 0.46 + i * 0.12;
-    mesh.frustumCulled = false;
-    mesh.renderOrder = 3;
-    ribGroup.add(mesh);
-    ribs.push(mesh);
-  }
-  const spine = new THREE4.Mesh(new THREE4.CylinderGeometry(0.055, 0.07, 2.7, 7), energyMat());
-  spine.position.set(0, 0.05, -1.25);
-  spine.userData.kind = "rib";
-  spine.userData.delay = 0.4;
-  spine.frustumCulled = false;
-  spine.renderOrder = 3;
-  ribGroup.add(spine);
-  ribs.push(spine);
-  function addArmor(mesh, delay) {
-    mesh.userData.kind = "armor";
-    mesh.userData.delay = delay;
-    mesh.userData.baseScale = mesh.scale.clone();
+  const ribbonSpecs = [
+    { bulge: 0.95, wave: 0.22, delay: 0.5, side: -1, x: 0.78, thick: 0.2 },
+    { bulge: 0.62, wave: -0.16, delay: 0.68, side: -1, x: 0.46, thick: 0.13 },
+    { bulge: 0.95, wave: 0.22, delay: 0.56, side: 1, x: 0.78, thick: 0.2 },
+    { bulge: 0.62, wave: -0.16, delay: 0.74, side: 1, x: 0.46, thick: 0.13 }
+  ];
+  ribbonSpecs.forEach((spec) => {
+    const geo = ribbonGeometry(ribbonCurve(spec.bulge, spec.wave), (t) => {
+      const taper = Math.sin(t * Math.PI);
+      return (0.035 + taper * spec.thick) * (0.65 + 0.35 * taper);
+    });
+    const mesh = new THREE4.Mesh(geo, ribbonMaterial());
+    mesh.userData.kind = "ribbon";
+    mesh.userData.delay = spec.delay;
+    mesh.userData.side = spec.side;
+    mesh.userData.xFrac = spec.x;
     mesh.frustumCulled = false;
     mesh.renderOrder = 4;
     ribGroup.add(mesh);
-  }
-  const pauldron = new THREE4.TorusGeometry(0.72, 0.035, 6, 18, Math.PI * 0.85);
-  const pauldronL = new THREE4.Mesh(pauldron, energyMat());
-  pauldronL.position.set(-1.55, 0.72, -0.35);
-  pauldronL.rotation.set(0.4, 0.2, 0.9);
-  addArmor(pauldronL, 1.98);
-  const pauldronR = new THREE4.Mesh(pauldron, energyMat());
-  pauldronR.position.set(1.55, 0.72, -0.35);
-  pauldronR.rotation.set(0.4, -0.2, -0.9);
-  addArmor(pauldronR, 2.04);
-  const hornGeo = new THREE4.ConeGeometry(0.07, 0.62, 5);
-  const hornL = new THREE4.Mesh(hornGeo, energyMat());
-  hornL.position.set(-0.42, 1.72, -0.55);
-  hornL.rotation.z = 0.42;
-  addArmor(hornL, 2.0);
-  const hornR = new THREE4.Mesh(hornGeo, energyMat());
-  hornR.position.set(0.42, 1.72, -0.55);
-  hornR.rotation.z = -0.42;
-  addArmor(hornR, 2.05);
-  const armors = ribGroup.children.filter((obj) => obj.userData.kind === "armor");
+    ribs.push(mesh);
+  });
+  const armors = [];
 
   const coreMat = new THREE4.ShaderMaterial({
     uniforms: { uTime: { value: 0 }, uGain: { value: 0 } },
@@ -3311,7 +3338,53 @@ function buildSusanooV15() {
   scene.add(susanoo);
   return susanoo;
 }
+var susFrame = {
+  held: false,
+  blend: 0,
+  pos: null,
+  target: null
+};
+function releaseSusanooFrame() {
+  if (backdrop) backdrop.visible = true;
+  if (!susFrame.held) return;
+  controls.target.copy(susFrame.target);
+  camera.position.copy(susFrame.pos);
+  camera.lookAt(controls.target);
+  seqCam.dir = null;
+  susFrame.held = false;
+  susFrame.blend = 0;
+}
+function susanooPoseNow() {
+  const blend = susFrame.blend;
+  const tanV = Math.tan(THREE4.MathUtils.degToRad(camera.fov * 0.5));
+  const far = 1 / (tanV * 0.32);
+  const near = Math.max(susFrame.pos.distanceTo(susFrame.target), 1.2);
+  const dist = THREE4.MathUtils.lerp(near, far, blend);
+  const lookY = THREE4.MathUtils.lerp(susFrame.target.y, susFrame.target.y + 1.05, blend);
+  const flat = susFrame.pos.clone().sub(susFrame.target);
+  flat.y = 0;
+  if (flat.lengthSq() < 1e-6) flat.set(0, 0, 1);
+  flat.normalize();
+  return { dist, lookY, flat };
+}
+function poseSusanooCamera(age, dt) {
+  if (!susFrame.held || !susFrame.pos) return;
+  const goal = smoothstep(0.4, 1.45, age);
+  const k = 1 - Math.exp(-(dt || 0.016) * 2.4);
+  susFrame.blend += (goal - susFrame.blend) * k;
+  const pose = susanooPoseNow();
+  camera.position.set(pose.flat.x * pose.dist, pose.lookY, pose.flat.z * pose.dist);
+  controls.target.set(susFrame.target.x, pose.lookY, susFrame.target.z);
+  camera.lookAt(controls.target);
+}
 function updateSusanooV15(time, step, age) {
+  if (!susFrame.held) {
+    susFrame.pos = camera.position.clone();
+    susFrame.target = controls.target.clone();
+    susFrame.held = true;
+    susFrame.blend = 0;
+  }
+  if (backdrop) backdrop.visible = false;
   const rig = powers.susanoo.userData.rig;
   if (!rig) return;
   const dragging = state.webcam && pointerDown;
@@ -3338,34 +3411,73 @@ function updateSusanooV15(time, step, age) {
   const rainIn = smoothstep(1.45, 2.25, age);
   const breathe = 1 + Math.sin(time * 1.7) * 0.018;
   function placePlate(mesh, alpha, gain) {
-    const z = mesh.userData.z;
+    const pose = susFrame.held && susFrame.pos ? susanooPoseNow() : null;
+    const dist = (pose ? pose.dist : Math.max(camera.position.length(), 4)) + (mesh.userData.behind || 3);
     const shift = mesh.userData.shift || 0;
-    mesh.position.set(paraX * shift, paraY * shift * 0.75, z);
-    mesh.quaternion.copy(camera.quaternion);
-    const span = viewSpanAt(mesh.position.z);
-    const pad = mesh.userData.pad || 1.16;
-    mesh.scale.set(span.halfW * 2 * pad, span.halfH * 2 * pad, 1);
+    const camPos = pose ? _planePt.set(pose.flat.x * pose.dist, pose.lookY, pose.flat.z * pose.dist) : camera.position;
+    camera.getWorldDirection(_viewDir);
+    if (pose) _viewDir.set(-pose.flat.x, 0, -pose.flat.z);
+    mesh.position.copy(camPos).addScaledVector(_viewDir, dist);
+    mesh.position.x += paraX * shift;
+    mesh.position.y += paraY * shift * 0.45;
+    if (pose) {
+      mesh.quaternion.copy(camera.quaternion);
+      camera.position.copy(camPos);
+      camera.lookAt(pose.lookY ? controls.target.set(0, pose.lookY, 0) : controls.target);
+      mesh.quaternion.copy(camera.quaternion);
+      camera.position.copy(susFrame.pos);
+      controls.target.copy(susFrame.target);
+    } else mesh.quaternion.copy(camera.quaternion);
+    const halfH = Math.tan(THREE4.MathUtils.degToRad(camera.fov * 0.5)) * dist;
+    const halfW = halfH * Math.max(camera.aspect, 0.2);
+    const pad = mesh.userData.pad || 1.12;
+    mesh.scale.set(halfW * 2 * pad, halfH * 2 * pad, 1);
     const uniforms = mesh.material.uniforms;
     uniforms.uTime.value = time;
     uniforms.uAlpha.value = alpha;
     uniforms.uGain.value = gain;
     uniforms.uAspect.value = Math.max(camera.aspect, 0.25);
-    uniforms.uShift.value.set(-paraX * shift * 0.012 / Math.max(span.halfW, 0.2), -paraY * shift * 0.01 / Math.max(span.halfH, 0.2));
+    uniforms.uShift.value.set(-paraX * shift * 0.01 / Math.max(halfW, 0.2), -paraY * shift * 0.008 / Math.max(halfH, 0.2));
     mesh.visible = alpha > 0.02;
   }
   placePlate(rig.shrine, shrineIn * (1 - samuraiIn * 0.92), 1.05);
   placePlate(rig.samurai, samuraiIn, 1.04);
   if (rig.samurai.material.uniforms.uFlame) rig.samurai.material.uniforms.uFlame.value = samuraiIn;
   placePlate(rig.echo, samuraiIn * 0.34, 0.85);
-  const cageScale = 1.18;
-  rig.ribGroup.position.set(paraX * 0.04, paraY * 0.03, 0);
-  rig.ribGroup.scale.setScalar(cageScale * breathe);
+  const poseNow = susFrame.pos ? susanooPoseNow() : null;
+  const ribbonDist = (poseNow ? poseNow.dist : Math.max(camera.position.length(), 6)) + 2.1;
+  const ribbonHalfH = Math.tan(THREE4.MathUtils.degToRad(camera.fov * 0.5)) * ribbonDist;
+  const ribbonHalfW = ribbonHalfH * Math.max(camera.aspect, 0.2);
+  const ribbonSpan = { halfH: ribbonHalfH, halfW: ribbonHalfW };
+  rig.ribGroup.position.set(0, 0, 0);
+  rig.ribGroup.quaternion.identity();
+  rig.ribGroup.scale.setScalar(1);
+  if (poseNow) {
+    _planePt.set(poseNow.flat.x * poseNow.dist, poseNow.lookY, poseNow.flat.z * poseNow.dist);
+    _viewDir.set(-poseNow.flat.x, 0, -poseNow.flat.z);
+  } else {
+    _planePt.copy(camera.position);
+    camera.getWorldDirection(_viewDir);
+  }
   rig.ribs.forEach((mesh) => {
     const delay = mesh.userData.delay || 0.5;
-    const k = smoothstep(delay, delay + 0.42, age);
-    const flash = Math.exp(-Math.max(0, age - (delay + 0.2)) * 4.5);
+    const k = smoothstep(delay, delay + 0.5, age);
     mesh.material.uniforms.uTime.value = time;
-    mesh.material.uniforms.uGain.value = k * (0.92 + flash * 0.08);
+    mesh.material.uniforms.uGain.value = k * 0.9;
+    const side = mesh.userData.side || 1;
+    const xFrac = mesh.userData.xFrac || 0.72;
+    mesh.position.copy(_planePt).addScaledVector(_viewDir, ribbonDist);
+    mesh.position.x += side * ribbonHalfW * xFrac + paraX * 0.05;
+    mesh.position.y += paraY * 0.04;
+    mesh.quaternion.copy(camera.quaternion);
+    if (poseNow) {
+      camera.position.copy(_planePt);
+      camera.lookAt(0, poseNow.lookY, 0);
+      mesh.quaternion.copy(camera.quaternion);
+      camera.position.copy(susFrame.pos);
+      controls.target.copy(susFrame.target);
+    }
+    mesh.scale.set(side * ribbonHalfW * 0.42 * breathe, ribbonHalfH * 0.9 * (0.3 + 0.7 * k), 1);
     mesh.visible = k > 0.03;
   });
   const lock = smoothstep(1.9, 2.5, age);
@@ -3380,15 +3492,23 @@ function updateSusanooV15(time, step, age) {
     mesh.scale.set(base.x * s * (1 + pop * 0.05), base.y * s * (1 + pop * 0.05), base.z * s);
     mesh.visible = k > 0.04;
   });
-  rig.core.material.uniforms.uTime.value = time;
-  rig.core.material.uniforms.uGain.value = flameIn;
-  rig.core.visible = flameIn > 0.04;
-  rig.flames.forEach((mesh) => {
+  if (rig.core) {
+    rig.core.material.uniforms.uTime.value = time;
+    rig.core.material.uniforms.uGain.value = 0;
+    rig.core.visible = false;
+  }
+  rig.flames.forEach((mesh, index) => {
     mesh.material.uniforms.uTime.value = time;
-    mesh.material.uniforms.uGain.value = flameIn * (0.85 + 0.15 * Math.sin(time * 3.0 + mesh.position.x));
-    mesh.visible = flameIn > 0.04;
+    mesh.material.uniforms.uGain.value = index === 0 ? 0 : flameIn * 0.55;
+    mesh.visible = index !== 0 && flameIn > 0.04;
+    const side = index === 0 ? 0 : index === 1 ? -1 : 1;
+    mesh.position.copy(_planePt).addScaledVector(_viewDir, (poseNow ? poseNow.dist : 8) + 2.4);
+    mesh.position.x += side * ribbonSpan.halfW * 0.22 + paraX * 0.05;
+    mesh.position.y -= ribbonSpan.halfH * 0.06;
+    mesh.scale.set(ribbonSpan.halfW * (index === 0 ? 0.42 : 0.22), ribbonSpan.halfH * 0.72, 1);
+    mesh.quaternion.copy(camera.quaternion);
   });
-  rig.shock.position.set(paraX * 0.08, paraY * 0.05, rig.shock.userData.z);
+  rig.shock.position.set(paraX * 0.08, controls.target.y + paraY * 0.05, rig.shock.userData.z);
   rig.shock.quaternion.copy(camera.quaternion);
   const shockSpan = viewSpanAt(rig.shock.position.z);
   rig.shock.scale.set(shockSpan.halfW * 2.15, shockSpan.halfH * 2.15, 1);
@@ -3396,15 +3516,15 @@ function updateSusanooV15(time, step, age) {
   rig.shock.material.uniforms.uBoost.value = shock * 0.95;
   rig.shock.material.uniforms.uAspect.value = Math.max(camera.aspect, 0.25);
   rig.shock.visible = shock > 0.03;
-  const groundScale = (0.7 + shockU * 5.4) * Math.max(cageScale, 0.8);
-  rig.ground.position.set(paraX * 0.08, -cageScale * 1.45, paraY * 0.05);
+  const groundScale = (0.8 + shockU * 4.2) * Math.max(ribbonSpan.halfW, 1.2);
+  rig.ground.position.set(paraX * 0.08, controls.target.y - ribbonSpan.halfH * 0.62, paraY * 0.04);
   rig.ground.scale.set(groundScale, groundScale, 1);
   rig.ground.material.uniforms.uRad.value = 0.18 + shockU * 0.7;
   rig.ground.material.uniforms.uBoost.value = shock * 0.9;
   rig.ground.visible = shock > 0.03;
   rig.rains.forEach((mesh) => {
     const shift = mesh.userData.shift;
-    mesh.position.set(paraX * shift, paraY * shift * 0.6, mesh.userData.z);
+    mesh.position.set(paraX * shift, controls.target.y + paraY * shift * 0.6, mesh.userData.z);
     mesh.quaternion.copy(camera.quaternion);
     const span = viewSpanAt(mesh.position.z);
     mesh.scale.set(span.halfW * 2.4, span.halfH * 2.4, 1);
@@ -3438,19 +3558,19 @@ function updateSusanooV15(time, step, age) {
   }
   rig.debris.instanceMatrix.needsUpdate = true;
   rig.debris.position.set(paraX * 0.08, 0, 0);
-  rig.debris.scale.setScalar(Math.max(cageScale, 0.85));
+  rig.debris.scale.setScalar(1);
   rig.debris.visible = age > 0.28;
   function stir(points, lift, tintAmp) {
     const attr = points.geometry.getAttribute("position");
     const list = points.userData.seeds;
-    const spanY = 3.3 * Math.max(cageScale, 0.8);
+    const spanY = ribbonSpan.halfH * 1.6;
     for (let i = 0; i < list.length; i += 1) {
       const s = list[i];
       const y = ((s.y * spanY + time * s.speed * lift) % spanY) - spanY * 0.45;
       const ang = s.ang + time * 0.12;
-      const rad = s.rad * Math.max(cageScale, 0.8) * (1 + shock * 0.25);
+      const rad = s.rad * ribbonSpan.halfW * 0.35 * (1 + shock * 0.25);
       let x = Math.cos(ang) * rad;
-      let z = s.z * Math.max(cageScale, 0.75);
+      let z = s.z * 1.2;
       const d = Math.hypot(x, y, z);
       if (d < 1.15) {
         const push = 1.15 / Math.max(d, 0.001);
@@ -4842,6 +4962,8 @@ function updateEye(time, dt) {
   patternAngle += (baseRate + spinBoost) * dt;
   eye.materials.iris.uniforms.uPattern.value = patternAngle;
   applySequenceCamera(time);
+  if (seq.power === "susanoo" && seq.morph > 0.65) poseSusanooCamera(fx.age, dt);
+  else releaseSusanooFrame();
   applyPowerShake(time);
   if (backdrop.material.uniforms.uTime) backdrop.material.uniforms.uTime.value = time;
   const emberAmt = state.embers * (1 - Math.max(uTsukuyomi.value, powers.susanoo.visible ? 0.92 : 0));
