@@ -2455,6 +2455,169 @@ controls.maxDistance = 8;
 controls.update();
 var eye = buildEye();
 scene.add(eye.gaze);
+var kamuiVortex = null;
+function buildKamuiVortex() {
+  const group = new THREE4.Group();
+  group.name = "kamuiVortex";
+  group.position.set(0, 0, 1.12);
+  group.visible = false;
+  group.frustumCulled = false;
+  const vert = `
+    varying vec3 vN;
+    varying vec3 vW;
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      vec4 w = modelMatrix * vec4(position, 1.0);
+      vW = w.xyz;
+      vN = normalize(mat3(modelMatrix) * normal);
+      gl_Position = projectionMatrix * viewMatrix * w;
+    }
+  `;
+  const frag = `
+    precision highp float;
+    uniform float uGain;
+    uniform float uFade;
+    varying vec3 vN;
+    varying vec3 vW;
+    varying vec2 vUv;
+    void main() {
+      vec3 n = normalize(vN);
+      vec3 viewDir = normalize(cameraPosition - vW);
+      float fres = pow(1.0 - abs(dot(n, viewDir)), 1.45);
+      vec3 deep = vec3(0.012, 0.02, 0.028);
+      vec3 mid = vec3(0.03, 0.07, 0.09);
+      vec3 sheen = vec3(0.16, 0.32, 0.34);
+      vec3 col = mix(deep, mid, 0.65);
+      col = mix(col, sheen, fres * 0.8);
+      float along = clamp(vUv.x, 0.0, 1.0);
+      float a = (0.2 + along * 0.5) * (0.4 + fres * 0.6) * uGain;
+      a *= mix(1.0, along, uFade);
+      if (a < 0.02) discard;
+      gl_FragColor = vec4(col, a);
+    }
+  `;
+  function airMat() {
+    return new THREE4.ShaderMaterial({
+      uniforms: { uGain: { value: 0 }, uFade: { value: 1 } },
+      vertexShader: vert,
+      fragmentShader: frag,
+      transparent: true,
+      depthWrite: false,
+      depthTest: true,
+      side: THREE4.DoubleSide,
+      toneMapped: false
+    });
+  }
+  const spin = new THREE4.Group();
+  const ribbons = [];
+  for (let arm = 0; arm < 8; arm += 1) {
+    const phase = (arm / 8) * Math.PI * 2;
+    const pts = [];
+    for (let i = 0; i <= 28; i += 1) {
+      const t = i / 28;
+      const ang = phase + t * 1.45 * Math.PI * 2;
+      const radius = 0.3 * Math.exp(t * 1.08);
+      pts.push(new THREE4.Vector3(Math.cos(ang) * radius, Math.sin(ang) * radius, 0.02 + t * 0.92));
+    }
+    const geo = new THREE4.TubeGeometry(new THREE4.CatmullRomCurve3(pts), 56, arm % 2 === 0 ? 0.034 : 0.022, 6, false);
+    const mesh = new THREE4.Mesh(geo, airMat());
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 12;
+    spin.add(mesh);
+    ribbons.push(mesh);
+  }
+  const rings = [];
+  const ringMat = airMat();
+  [0.5, 0.72, 0.98].forEach((radius, index) => {
+    const ring = new THREE4.Mesh(new THREE4.TorusGeometry(radius, 0.02 + index * 0.008, 8, 64), ringMat);
+    ring.position.z = 0.14 + index * 0.4;
+    ring.frustumCulled = false;
+    ring.renderOrder = 11;
+    group.add(ring);
+    rings.push(ring);
+  });
+  const rippleMat = airMat();
+  const ripple = new THREE4.Mesh(new THREE4.TorusGeometry(0.72, 0.03, 8, 56), rippleMat);
+  ripple.position.z = 0.36;
+  ripple.frustumCulled = false;
+  ripple.renderOrder = 13;
+  group.add(ripple);
+  const count = 80;
+  const seeds = [];
+  const pos = new Float32Array(count * 3);
+  for (let i = 0; i < count; i += 1) {
+    seeds.push({
+      arm: Math.random() * Math.PI * 2,
+      u: Math.random(),
+      speed: 0.12 + Math.random() * 0.38
+    });
+  }
+  const pGeo = new THREE4.BufferGeometry();
+  pGeo.setAttribute("position", new THREE4.BufferAttribute(pos, 3));
+  const points = new THREE4.Points(pGeo, new THREE4.PointsMaterial({
+    color: 0x16343c,
+    size: 0.035,
+    transparent: true,
+    opacity: 0.85,
+    depthWrite: false,
+    depthTest: true,
+    sizeAttenuation: true,
+    toneMapped: false
+  }));
+  points.frustumCulled = false;
+  points.userData.seeds = seeds;
+  points.renderOrder = 14;
+  spin.add(points);
+  group.add(spin);
+  group.userData.spin = spin;
+  group.userData.ribbons = ribbons;
+  group.userData.rings = rings;
+  group.userData.ringMat = ringMat;
+  group.userData.ripple = ripple;
+  group.userData.points = points;
+  scene.add(group);
+  return group;
+}
+function updateKamuiVortex(time, age, on) {
+  const group = kamuiVortex;
+  if (!group) return;
+  group.visible = on;
+  if (!on) return;
+  const open = smoothstep(0.02, 0.22, age);
+  const rippleAmt = open * (1 - smoothstep(0.28, 0.62, age));
+  const power = smoothstep(0.22, 0.95, age);
+  group.position.set(0, 0, 1.08);
+  group.quaternion.identity();
+  group.userData.spin.rotation.z = time * (0.35 + power * 0.9);
+  group.userData.ribbons.forEach((mesh) => {
+    mesh.material.uniforms.uGain.value = power;
+    mesh.material.uniforms.uFade.value = 0;
+    mesh.visible = power > 0.04;
+  });
+  group.userData.ringMat.uniforms.uGain.value = power * 0.85;
+  group.userData.ringMat.uniforms.uFade.value = 0.2;
+  group.userData.rings.forEach((ring) => { ring.visible = power > 0.05; });
+  const ripple = group.userData.ripple;
+  ripple.visible = rippleAmt > 0.03;
+  ripple.material.uniforms.uGain.value = rippleAmt * 1.15;
+  ripple.material.uniforms.uFade.value = 0;
+  ripple.scale.setScalar(0.25 + open * 1.65 + rippleAmt * 0.35);
+  const attr = group.userData.points.geometry.getAttribute("position");
+  const seeds = group.userData.points.userData.seeds;
+  for (let i = 0; i < seeds.length; i += 1) {
+    const s = seeds[i];
+    let u = (s.u - time * s.speed * (0.35 + power)) % 1;
+    if (u < 0) u += 1;
+    const radius = 0.28 * Math.exp(u * 1.08);
+    const ang = s.arm + (1 - u) * 6.4 + time * 0.55;
+    attr.setXYZ(i, Math.cos(ang) * radius, Math.sin(ang) * radius, 0.02 + u * 0.92);
+  }
+  attr.needsUpdate = true;
+  group.userData.points.material.opacity = power * 0.9;
+  group.userData.points.visible = power > 0.05;
+}
+kamuiVortex = buildKamuiVortex();
 function emberTexture() {
   const canvas2 = document.createElement("canvas");
   canvas2.width = 64;
@@ -3331,8 +3494,232 @@ function buildSusanooV15() {
   crim.renderOrder = 18;
   susanoo.add(crim);
 
+  const armorVert = `
+    varying vec3 vN;
+    varying vec3 vW;
+    void main() {
+      vec4 w = modelMatrix * vec4(position, 1.0);
+      vW = w.xyz;
+      vN = normalize(mat3(modelMatrix) * normal);
+      gl_Position = projectionMatrix * viewMatrix * w;
+    }
+  `;
+  const armorFrag = `
+    precision highp float;
+    uniform float uTime;
+    uniform float uHot;
+    varying vec3 vN;
+    varying vec3 vW;
+    void main() {
+      vec3 n = normalize(vN);
+      vec3 viewDir = normalize(cameraPosition - vW);
+      float fres = pow(1.0 - abs(dot(n, viewDir)), 1.7);
+      float ndl = clamp(dot(n, normalize(vec3(-0.32, 0.78, 0.48))), 0.0, 1.0);
+      float wrap = clamp(dot(n, normalize(vec3(0.4, 0.15, 0.85))), 0.0, 1.0);
+      vec3 deep = vec3(0.012, 0.002, 0.03);
+      vec3 mid = vec3(0.07, 0.016, 0.18);
+      vec3 hot = vec3(0.28, 0.08, 0.58);
+      float shade = clamp(ndl * 0.55 + wrap * 0.2, 0.0, 1.0);
+      vec3 col = mix(deep, mid, 0.35 + shade * 0.65);
+      col = mix(col, hot, pow(fres, 1.8) * 0.7 + uHot * (0.42 + fres * 0.4));
+      col *= 0.94 + 0.06 * sin(uTime * 2.4 + vW.y * 3.0);
+      col.r = min(col.r, col.b * 0.58 + 0.015);
+      col.g = min(col.g, col.b * 0.42 + 0.01);
+      gl_FragColor = vec4(col, 1.0);
+    }
+  `;
+  const armorMat = new THREE4.ShaderMaterial({
+    uniforms: { uTime: { value: 0 }, uHot: { value: 0 } },
+    vertexShader: armorVert,
+    fragmentShader: armorFrag,
+    side: THREE4.DoubleSide,
+    toneMapped: false
+  });
+  const coreMat3 = new THREE4.ShaderMaterial({
+    uniforms: { uTime: { value: 0 }, uHot: { value: 1 } },
+    vertexShader: armorVert,
+    fragmentShader: armorFrag,
+    side: THREE4.DoubleSide,
+    toneMapped: false
+  });
+  const eyeGlowMat = new THREE4.MeshBasicMaterial({
+    color: 0x7c3aed,
+    toneMapped: false
+  });
+  const flameFrag3 = `
+    precision highp float;
+    uniform float uTime;
+    uniform float uGain;
+    varying vec2 vUv;
+    ${NOISE}
+    void main() {
+      vec2 p = vUv;
+      float n = fbm(vec2(p.x * 3.2, p.y * 4.6 - uTime * 1.35));
+      float n2 = fbm(vec2(p.x * 7.0 + 2.0, p.y * 8.0 - uTime * 2.1));
+      float body = smoothstep(0.08, 0.72, p.y) * smoothstep(1.0, 0.2, p.y);
+      float edge = smoothstep(0.5, 0.05, abs(p.x - 0.5));
+      float tongue = smoothstep(0.38, 0.86, n * 0.65 + n2 * 0.5);
+      vec3 col = mix(vec3(0.07, 0.012, 0.16), vec3(0.22, 0.06, 0.5), tongue);
+      col = mix(col, vec3(0.36, 0.12, 0.74), smoothstep(0.55, 0.92, n2) * tongue);
+      col.r = min(col.r, col.b * 0.58);
+      col.g = min(col.g, col.b * 0.4);
+      float a = body * edge * (0.18 + 0.55 * tongue) * uGain;
+      if (a < 0.03) discard;
+      gl_FragColor = vec4(col, a);
+    }
+  `;
+  const flameMat3 = new THREE4.ShaderMaterial({
+    uniforms: { uTime: { value: 0 }, uGain: { value: 0 } },
+    vertexShader: plateVert,
+    fragmentShader: flameFrag3,
+    transparent: true,
+    depthWrite: false,
+    depthTest: true,
+    side: THREE4.DoubleSide,
+    toneMapped: false
+  });
+  const samurai3d = new THREE4.Group();
+  samurai3d.name = "samurai3d";
+  samurai3d.position.set(0, 1.35, -1.72);
+  samurai3d.scale.set(1.22, 1.16, 1.22);
+  samurai3d.userData.baseY = 1.35;
+  const coreG = new THREE4.Group();
+  const armorG = new THREE4.Group();
+  const helmG = new THREE4.Group();
+  const flameG = new THREE4.Group();
+  samurai3d.add(coreG, armorG, helmG, flameG);
+  const ball = new THREE4.SphereGeometry(1, 16, 12);
+  const slab = new THREE4.SphereGeometry(0.5, 16, 12);
+  function put(parent, geo, mat, x, y, z, sx, sy, sz, rx, ry, rz) {
+    const mesh = new THREE4.Mesh(geo, mat);
+    mesh.position.set(x, y, z);
+    mesh.scale.set(sx, sy, sz);
+    mesh.rotation.set(rx || 0, ry || 0, rz || 0);
+    mesh.frustumCulled = false;
+    parent.add(mesh);
+    return mesh;
+  }
+  function taperedHorn(side) {
+    const n = 9;
+    const radial = 6;
+    const pts = [];
+    const rads = [];
+    for (let i = 0; i <= n; i += 1) {
+      const t = i / n;
+      pts.push(new THREE4.Vector3(
+        side * (0.18 + Math.pow(t, 0.8) * 0.78),
+        1.38 + Math.sin(t * 1.15) * 0.95,
+        0.16 - t * 0.42
+      ));
+      rads.push(0.16 * (1 - t * 0.78));
+    }
+    const positions = [];
+    const indices = [];
+    for (let i = 0; i <= n; i += 1) {
+      const prev = pts[Math.max(0, i - 1)];
+      const next = pts[Math.min(n, i + 1)];
+      const tan = next.clone().sub(prev).normalize();
+      const helper = Math.abs(tan.z) > 0.9 ? new THREE4.Vector3(0, 1, 0) : new THREE4.Vector3(0, 0, 1);
+      const sideV = new THREE4.Vector3().crossVectors(tan, helper).normalize();
+      const bin = new THREE4.Vector3().crossVectors(tan, sideV).normalize();
+      for (let j = 0; j <= radial; j += 1) {
+        const a = (j / radial) * Math.PI * 2;
+        const v = pts[i].clone()
+          .addScaledVector(sideV, Math.cos(a) * rads[i])
+          .addScaledVector(bin, Math.sin(a) * rads[i]);
+        positions.push(v.x, v.y, v.z);
+      }
+    }
+    const row = radial + 1;
+    for (let i = 0; i < n; i += 1) {
+      for (let j = 0; j < radial; j += 1) {
+        const a = i * row + j;
+        indices.push(a, a + row, a + 1, a + 1, a + row, a + row + 1);
+      }
+    }
+    const geo = new THREE4.BufferGeometry();
+    geo.setAttribute("position", new THREE4.Float32BufferAttribute(positions, 3));
+    geo.setIndex(indices);
+    geo.computeVertexNormals();
+    const mesh = new THREE4.Mesh(geo, armorMat);
+    mesh.frustumCulled = false;
+    return mesh;
+  }
+  put(coreG, ball, coreMat3, 0, 0.72, 0.16, 0.26, 0.42, 0.2, 0, 0, 0);
+  for (const side of [-1, 1]) {
+    for (let lane = 0; lane < 2; lane += 1) {
+      const pts = [];
+      for (let s = 0; s <= 10; s += 1) {
+        const u = s / 10;
+        const bow = Math.sin(u * Math.PI);
+        pts.push(new THREE4.Vector3(
+          side * (0.04 + lane * 0.06 + bow * 0.04),
+          0.25 + u * 1.05,
+          0.28 + bow * 0.08
+        ));
+      }
+      const band = new THREE4.Mesh(
+        ribbonGeometry(new THREE4.CatmullRomCurve3(pts), (t) => 0.07 + Math.sin(t * Math.PI) * 0.05),
+        coreMat3
+      );
+      band.frustumCulled = false;
+      coreG.add(band);
+    }
+  }
+  put(coreG, slab, coreMat3, 0, 0.7, -0.16, 0.3, 0.85, 0.14, 0, 0, 0);
+  put(armorG, ball, armorMat, -0.34, 0.62, 0.2, 0.4, 0.78, 0.3, 0.08, 0.35, 0.04);
+  put(armorG, ball, armorMat, 0.34, 0.62, 0.2, 0.4, 0.78, 0.3, 0.08, -0.35, -0.04);
+  put(armorG, ball, armorMat, 0, 0.55, -0.28, 0.72, 0.95, 0.28, 0, 0, 0);
+  put(armorG, ball, armorMat, -0.92, 1.02, 0.04, 0.58, 0.34, 0.46, 0.12, 0.2, 0.35);
+  put(armorG, ball, armorMat, 0.92, 1.02, 0.04, 0.58, 0.34, 0.46, 0.12, -0.2, -0.35);
+  put(armorG, slab, armorMat, -0.62, 0.22, 0.06, 0.18, 0.46, 0.18, 0, 0, 0.1);
+  put(armorG, slab, armorMat, 0.62, 0.22, 0.06, 0.18, 0.46, 0.18, 0, 0, -0.1);
+  const kabutoPts = [
+    new THREE4.Vector2(0.05, 1.92),
+    new THREE4.Vector2(0.26, 1.78),
+    new THREE4.Vector2(0.48, 1.55),
+    new THREE4.Vector2(0.56, 1.32),
+    new THREE4.Vector2(0.46, 1.12)
+  ];
+  const kabuto = new THREE4.Mesh(new THREE4.LatheGeometry(kabutoPts, 20), armorMat);
+  kabuto.frustumCulled = false;
+  helmG.add(kabuto);
+  put(helmG, slab, armorMat, 0, 1.72, 0.38, 0.08, 0.42, 0.14, -0.45, 0, 0);
+  helmG.add(taperedHorn(-1));
+  helmG.add(taperedHorn(1));
+  const shikoroPts = [];
+  for (let i = 0; i <= 5; i += 1) {
+    const t = i / 5;
+    shikoroPts.push(new THREE4.Vector2(0.48 + t * 0.28, 1.16 - t * 0.34));
+  }
+  const shikoro = new THREE4.Mesh(new THREE4.LatheGeometry(shikoroPts, 18), armorMat);
+  shikoro.frustumCulled = false;
+  helmG.add(shikoro);
+  put(helmG, ball, armorMat, 0, 1.26, 0.42, 0.4, 0.36, 0.24, 0.05, 0, 0);
+  put(helmG, slab, armorMat, 0, 1.48, 0.56, 0.5, 0.08, 0.12, 0.2, 0, 0);
+  put(helmG, slab, armorMat, 0, 1.02, 0.54, 0.46, 0.16, 0.16, 0.4, 0, 0);
+  put(helmG, ball, armorMat, -0.3, 1.22, 0.28, 0.12, 0.22, 0.12, 0, 0.5, 0);
+  put(helmG, ball, armorMat, 0.3, 1.22, 0.28, 0.12, 0.22, 0.12, 0, -0.5, 0);
+  const fangGeo = new THREE4.ConeGeometry(0.045, 0.14, 5);
+  put(helmG, fangGeo, armorMat, -0.1, 0.98, 0.58, 1, 1, 1, Math.PI, 0, 0.2);
+  put(helmG, fangGeo, armorMat, 0.1, 0.98, 0.58, 1, 1, 1, Math.PI, 0, -0.2);
+  put(helmG, ball, eyeGlowMat, -0.14, 1.32, 0.62, 0.11, 0.055, 0.05, 0, 0, 0);
+  put(helmG, ball, eyeGlowMat, 0.14, 1.32, 0.62, 0.11, 0.055, 0.05, 0, 0, 0);
+  const flamePlane = new THREE4.PlaneGeometry(0.9, 1.8);
+  for (let i = 0; i < 7; i += 1) {
+    const ang = (i / 7) * Math.PI * 2;
+    const mesh = new THREE4.Mesh(flamePlane, flameMat3);
+    mesh.position.set(Math.sin(ang) * 0.55, -0.35, Math.cos(ang) * 0.32 - 0.2);
+    mesh.rotation.y = ang;
+    mesh.frustumCulled = false;
+    flameG.add(mesh);
+  }
+  samurai3d.userData.parts = { coreG, armorG, helmG, flameG, armorMat, coreMat3, flameMat3 };
+  samurai3d.frustumCulled = false;
+  susanoo.add(samurai3d);
+
   susanoo.userData.rig = {
-    shrine, samurai, echo, ribGroup, ribs, armors, core, flames, shock, ground, rains, debris, warm, motes, crim
+    shrine, samurai, echo, ribGroup, ribs, armors, core, flames, shock, ground, rains, debris, warm, motes, crim, samurai3d
   };
   susanoo.visible = false;
   scene.add(susanoo);
@@ -3353,6 +3740,8 @@ function releaseSusanooFrame() {
   seqCam.dir = null;
   susFrame.held = false;
   susFrame.blend = 0;
+  susFrame.yaw = null;
+  if (camera.aspect >= 1) controls.maxDistance = 8;
 }
 function susanooPoseNow() {
   const blend = susFrame.blend;
@@ -3361,10 +3750,13 @@ function susanooPoseNow() {
   const near = Math.max(susFrame.pos.distanceTo(susFrame.target), 1.2);
   const dist = THREE4.MathUtils.lerp(near, far, blend);
   const lookY = THREE4.MathUtils.lerp(susFrame.target.y, susFrame.target.y + 1.05, blend);
-  const flat = susFrame.pos.clone().sub(susFrame.target);
-  flat.y = 0;
-  if (flat.lengthSq() < 1e-6) flat.set(0, 0, 1);
-  flat.normalize();
+  let flat = susFrame.yaw;
+  if (!flat) {
+    flat = susFrame.pos.clone().sub(susFrame.target);
+    flat.y = 0;
+    if (flat.lengthSq() < 1e-6) flat.set(0, 0, 1);
+    flat.normalize();
+  }
   return { dist, lookY, flat };
 }
 function poseSusanooCamera(age, dt) {
@@ -3376,6 +3768,31 @@ function poseSusanooCamera(age, dt) {
   camera.position.set(pose.flat.x * pose.dist, pose.lookY, pose.flat.z * pose.dist);
   controls.target.set(susFrame.target.x, pose.lookY, susFrame.target.z);
   camera.lookAt(controls.target);
+  controls.maxDistance = Math.max(18, pose.dist + 4);
+}
+function updateArmoredSusanoo(group, time, age, turn) {
+  const parts = group.userData.parts;
+  if (!parts) return;
+  const coreK = smoothstep(0.55, 1.55, age);
+  const armorK = smoothstep(1.45, 2.25, age);
+  const helmK = smoothstep(1.72, 2.5, age);
+  const lock = smoothstep(2.15, 2.7, age);
+  parts.coreG.scale.setScalar(0.15 + 0.85 * coreK);
+  parts.armorG.scale.setScalar(0.12 + 0.88 * armorK);
+  parts.helmG.scale.setScalar(0.1 + 0.9 * helmK);
+  parts.coreG.visible = coreK > 0.03;
+  parts.armorG.visible = armorK > 0.03;
+  parts.helmG.visible = helmK > 0.03;
+  parts.flameG.visible = coreK > 0.08;
+  parts.armorMat.uniforms.uTime.value = time;
+  parts.coreMat3.uniforms.uTime.value = time;
+  parts.flameMat3.uniforms.uTime.value = time;
+  parts.flameMat3.uniforms.uGain.value = (0.35 + 0.65 * armorK) * (0.85 + 0.15 * Math.sin(time * 3.1));
+  const breathe = Math.sin(time * 1.35) * 0.035 * lock;
+  group.position.y = (group.userData.baseY || 0.2) + breathe;
+  group.rotation.y = Math.sin(time * 0.55) * 0.05 * lock + THREE4.MathUtils.clamp(turn, -0.4, 0.4);
+  group.rotation.z = Math.sin(time * 0.4) * 0.015 * lock;
+  group.visible = coreK > 0.02;
 }
 function updateSusanooV15(time, step, age) {
   if (!susFrame.held) {
@@ -3383,6 +3800,12 @@ function updateSusanooV15(time, step, age) {
     susFrame.target = controls.target.clone();
     susFrame.held = true;
     susFrame.blend = 0;
+  }
+  const liveYaw = camera.position.clone().sub(controls.target);
+  liveYaw.y = 0;
+  if (liveYaw.lengthSq() > 0.04) {
+    if (!susFrame.yaw) susFrame.yaw = new THREE4.Vector3();
+    susFrame.yaw.copy(liveYaw).normalize();
   }
   if (backdrop) backdrop.visible = false;
   const rig = powers.susanoo.userData.rig;
@@ -3440,10 +3863,13 @@ function updateSusanooV15(time, step, age) {
     uniforms.uShift.value.set(-paraX * shift * 0.01 / Math.max(halfW, 0.2), -paraY * shift * 0.008 / Math.max(halfH, 0.2));
     mesh.visible = alpha > 0.02;
   }
-  placePlate(rig.shrine, shrineIn * (1 - samuraiIn * 0.92), 1.05);
-  placePlate(rig.samurai, samuraiIn, 1.04);
-  if (rig.samurai.material.uniforms.uFlame) rig.samurai.material.uniforms.uFlame.value = samuraiIn;
-  placePlate(rig.echo, samuraiIn * 0.34, 0.85);
+  placePlate(rig.shrine, Math.max(shrineIn, samuraiIn * 0.95), 1.02);
+  placePlate(rig.samurai, 0, 0);
+  if (rig.samurai.material.uniforms.uFlame) rig.samurai.material.uniforms.uFlame.value = 0;
+  placePlate(rig.echo, 0, 0);
+  rig.samurai.visible = false;
+  rig.echo.visible = false;
+  if (rig.samurai3d) updateArmoredSusanoo(rig.samurai3d, time, age, (state.webcam ? motionFx.aimX : 0) * 0.28);
   const poseNow = susFrame.pos ? susanooPoseNow() : null;
   const ribbonDist = (poseNow ? poseNow.dist : Math.max(camera.position.length(), 6)) + 2.1;
   const ribbonHalfH = Math.tan(THREE4.MathUtils.degToRad(camera.fov * 0.5)) * ribbonDist;
@@ -3478,7 +3904,7 @@ function updateSusanooV15(time, step, age) {
       controls.target.copy(susFrame.target);
     }
     mesh.scale.set(side * ribbonHalfW * 0.42 * breathe, ribbonHalfH * 0.9 * (0.3 + 0.7 * k), 1);
-    mesh.visible = k > 0.03;
+    mesh.visible = false;
   });
   const lock = smoothstep(1.9, 2.5, age);
   const pop = Math.exp(-Math.max(0, age - 2.02) * 3.1);
@@ -3500,7 +3926,7 @@ function updateSusanooV15(time, step, age) {
   rig.flames.forEach((mesh, index) => {
     mesh.material.uniforms.uTime.value = time;
     mesh.material.uniforms.uGain.value = index === 0 ? 0 : flameIn * 0.55;
-    mesh.visible = index !== 0 && flameIn > 0.04;
+    mesh.visible = false;
     const side = index === 0 ? 0 : index === 1 ? -1 : 1;
     mesh.position.copy(_planePt).addScaledVector(_viewDir, (poseNow ? poseNow.dist : 8) + 2.4);
     mesh.position.x += side * ribbonSpan.halfW * 0.22 + paraX * 0.05;
@@ -3934,9 +4360,10 @@ function syncPowers(time, dt) {
     const s = lane.scale * (0.92 + 0.08 * Math.sin(time * 0.5 + phase));
     mesh.scale.set(dir * s, s, 1);
   });
+  if (kamuiVortex) updateKamuiVortex(time, kamuiOn ? age : 0, kamuiOn);
   if (swirlPass) {
-    swirlPass.enabled = kamuiOn;
-    swirlPass.uniforms.uStrength.value = kamuiOn ? 1 : 0;
+    swirlPass.enabled = false;
+    swirlPass.uniforms.uStrength.value = 0;
     swirlPass.uniforms.uTime.value = time;
     if (swirlPass.uniforms.uKamuiTime) swirlPass.uniforms.uKamuiTime.value = kamuiOn ? age : 0;
     swirlPass.uniforms.uAspect.value = Math.max(camera.aspect, 0.2);
@@ -4578,6 +5005,7 @@ function readPreviewFace() {
 }
 var seqCam = { dir: null, base: 0 };
 function applySequenceCamera(time) {
+  if (seq.power === "susanoo" && seq.morph > 0.65) return;
   const hold = params.has("phase") || seq.push > 0.001 || seq.shake > 0.0004;
   if (!hold) {
     if (seqCam.dir) {
