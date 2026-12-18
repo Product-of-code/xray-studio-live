@@ -738,6 +738,8 @@ import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 
 // src/labels.js
 import * as THREE from "three";
@@ -2455,6 +2457,251 @@ controls.maxDistance = 8;
 controls.update();
 var eye = buildEye();
 scene.add(eye.gaze);
+var kamuiVortex = null;
+function buildKamuiVortex() {
+  const group = new THREE4.Group();
+  group.name = "kamuiVortex";
+  group.position.set(0, 0, 1.28);
+  group.visible = false;
+  group.frustumCulled = false;
+  const funnelVert = `
+    varying vec3 vN;
+    varying vec3 vLocal;
+    varying vec3 vW;
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      vLocal = position;
+      vec4 w = modelMatrix * vec4(position, 1.0);
+      vW = w.xyz;
+      vN = normalize(mat3(modelMatrix) * normal);
+      gl_Position = projectionMatrix * viewMatrix * w;
+    }
+  `;
+  const funnelFrag = `
+    precision highp float;
+    uniform float uTime;
+    uniform float uGain;
+    uniform float uPhase;
+    varying vec3 vN;
+    varying vec3 vLocal;
+    varying vec3 vW;
+    varying vec2 vUv;
+    float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    float noise(vec2 p){
+      vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+      return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+    }
+    void main() {
+      float along = clamp(vLocal.y / 1.05, 0.0, 1.0);
+      float ang = atan(vLocal.z, vLocal.x);
+      float r = length(vLocal.xz);
+      float spiral = sin(ang * 3.0 - log(max(r, 0.08)) * 6.4 + uTime * 0.9 + uPhase - along * 1.6);
+      float wisp = smoothstep(0.05, 0.78, spiral * 0.5 + 0.5);
+      float grain = noise(vec2(ang * 1.6 + uPhase, along * 4.0 - uTime * 0.3));
+      float streak = smoothstep(0.42, 0.88, grain);
+      vec3 n = normalize(vN);
+      vec3 viewDir = normalize(cameraPosition - vW);
+      float fres = pow(1.0 - abs(dot(n, viewDir)), 1.8);
+      float ends = smoothstep(0.0, 0.45, along) * smoothstep(1.0, 0.55, along);
+      vec3 deep = vec3(0.016, 0.027, 0.039);
+      vec3 mid = vec3(0.055, 0.141, 0.180);
+      vec3 sheen = vec3(0.10, 0.24, 0.28);
+      vec3 col = mix(deep, mid, 0.35 + 0.45 * wisp + 0.2 * streak);
+      col = mix(col, sheen, fres * 0.28 * wisp);
+      float a = ends * (0.22 + 0.55 * wisp + 0.14 * streak) * uGain;
+      if (a < 0.012) discard;
+      gl_FragColor = vec4(col, a);
+    }
+  `;
+  function funnelMat(phase) {
+    return new THREE4.ShaderMaterial({
+      uniforms: { uTime: { value: 0 }, uGain: { value: 0 }, uPhase: { value: phase } },
+      vertexShader: funnelVert,
+      fragmentShader: funnelFrag,
+      transparent: true,
+      depthWrite: false,
+      depthTest: true,
+      side: THREE4.DoubleSide,
+      toneMapped: false
+    });
+  }
+  const profile = [];
+  for (let i = 0; i <= 20; i += 1) {
+    const t = i / 20;
+    profile.push(new THREE4.Vector2(0.5 + t * t * 0.55, t * 1.05));
+  }
+  const shells = [];
+  [0, 2.1, 4.2].forEach((phase, index) => {
+    const shell = new THREE4.Mesh(new THREE4.LatheGeometry(profile, 72), funnelMat(phase));
+    shell.rotation.x = Math.PI / 2;
+    shell.scale.setScalar(1 + index * 0.06);
+    shell.frustumCulled = false;
+    shell.renderOrder = 12;
+    group.add(shell);
+    shells.push(shell);
+  });
+  const discMat = new THREE4.ShaderMaterial({
+    uniforms: { uTime: { value: 0 }, uGain: { value: 0 } },
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      precision highp float;
+      uniform float uTime;
+      uniform float uGain;
+      varying vec2 vUv;
+      void main() {
+        vec2 p = vUv * 2.0 - 1.0;
+        float r = length(p);
+        float ang = atan(p.y, p.x);
+        float spiral = sin(ang * 3.0 - log(max(r, 0.05)) * 6.8 + uTime * 0.9);
+        float wisp = smoothstep(0.08, 0.75, spiral * 0.5 + 0.5);
+        float ring = smoothstep(0.4, 0.58, r) * smoothstep(0.98, 0.68, r);
+        float edge = smoothstep(1.15, 0.8, r);
+        vec3 col = mix(vec3(0.016, 0.027, 0.039), vec3(0.055, 0.141, 0.180), wisp);
+        col = mix(col, vec3(0.09, 0.22, 0.26), wisp * 0.35);
+        float a = ring * edge * (0.12 + 0.4 * wisp) * uGain;
+        if (a < 0.012) discard;
+        gl_FragColor = vec4(col, a);
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+    depthTest: true,
+    toneMapped: false
+  });
+  const discs = [];
+  for (let i = 0; i < 4; i += 1) {
+    const disc = new THREE4.Mesh(new THREE4.CircleGeometry(1.15, 64), discMat);
+    disc.position.z = 0.12 + i * 0.22;
+    disc.frustumCulled = false;
+    disc.renderOrder = 13;
+    group.add(disc);
+    discs.push(disc);
+  }
+  const ripple = new THREE4.Mesh(
+    new THREE4.CircleGeometry(1.35, 64),
+    new THREE4.ShaderMaterial({
+      uniforms: { uGain: { value: 0 }, uRad: { value: 0.2 } },
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        precision highp float;
+        uniform float uGain;
+        uniform float uRad;
+        varying vec2 vUv;
+        void main() {
+          float r = length(vUv - 0.5) * 2.0;
+          float band = exp(-pow((r - uRad) * 7.5, 2.0));
+          float hole = smoothstep(0.05, 0.22, r);
+          float edge = smoothstep(1.05, 0.72, r);
+          vec3 col = mix(vec3(0.02, 0.05, 0.07), vec3(0.08, 0.20, 0.24), band);
+          float a = band * hole * edge * uGain * 0.55;
+          if (a < 0.012) discard;
+          gl_FragColor = vec4(col, a);
+        }
+      `,
+      transparent: true,
+      depthWrite: false,
+      depthTest: true,
+      toneMapped: false
+    })
+  );
+  ripple.position.z = 0.18;
+  ripple.frustumCulled = false;
+  ripple.renderOrder = 13;
+  group.add(ripple);
+  const soft = document.createElement("canvas");
+  soft.width = 64;
+  soft.height = 64;
+  const sctx = soft.getContext("2d");
+  const grd = sctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grd.addColorStop(0, "rgba(180,220,230,0.85)");
+  grd.addColorStop(0.35, "rgba(40,90,110,0.35)");
+  grd.addColorStop(1, "rgba(0,0,0,0)");
+  sctx.fillStyle = grd;
+  sctx.fillRect(0, 0, 64, 64);
+  const softMap = new THREE4.CanvasTexture(soft);
+  const count = 70;
+  const seeds = [];
+  const pos = new Float32Array(count * 3);
+  for (let i = 0; i < count; i += 1) {
+    seeds.push({ arm: Math.random() * Math.PI * 2, u: Math.random(), speed: 0.12 + Math.random() * 0.32 });
+  }
+  const pGeo = new THREE4.BufferGeometry();
+  pGeo.setAttribute("position", new THREE4.BufferAttribute(pos, 3));
+  const points = new THREE4.Points(pGeo, new THREE4.PointsMaterial({
+    color: 0x1a3c48,
+    map: softMap,
+    size: 0.08,
+    transparent: true,
+    opacity: 0.55,
+    depthWrite: false,
+    depthTest: true,
+    sizeAttenuation: true,
+    toneMapped: false,
+    blending: THREE4.NormalBlending
+  }));
+  points.frustumCulled = false;
+  points.userData.seeds = seeds;
+  points.renderOrder = 14;
+  group.add(points);
+  group.userData.shells = shells;
+  group.userData.discMat = discMat;
+  group.userData.ripple = ripple;
+  group.userData.points = points;
+  scene.add(group);
+  return group;
+}
+function updateKamuiVortex(time, age, on) {
+  const group = kamuiVortex;
+  if (!group) return;
+  group.visible = on;
+  if (!on) return;
+  const open = smoothstep(0.02, 0.2, age);
+  const rippleAmt = open * (1 - smoothstep(0.26, 0.62, age));
+  const power = smoothstep(0.2, 0.9, age);
+  group.position.set(0, 0, 1.28);
+  group.quaternion.identity();
+  group.userData.shells.forEach((shell) => {
+    shell.material.uniforms.uTime.value = time;
+    shell.material.uniforms.uGain.value = power * 0.85;
+    shell.visible = power > 0.03;
+  });
+  if (group.userData.discMat) {
+    group.userData.discMat.uniforms.uTime.value = time;
+    group.userData.discMat.uniforms.uGain.value = power;
+  }
+  const ripple = group.userData.ripple;
+  ripple.visible = rippleAmt > 0.03;
+  ripple.material.uniforms.uGain.value = rippleAmt;
+  ripple.material.uniforms.uRad.value = 0.18 + open * 0.7;
+  ripple.scale.setScalar(0.35 + open * 1.15);
+  const attr = group.userData.points.geometry.getAttribute("position");
+  const seeds = group.userData.points.userData.seeds;
+  for (let i = 0; i < seeds.length; i += 1) {
+    const s = seeds[i];
+    let u = (s.u - time * s.speed * (0.3 + power)) % 1;
+    if (u < 0) u += 1;
+    const radius = 0.18 * Math.exp(u * 1.15);
+    const ang = s.arm + (1 - u) * 5.4 + time * 0.35;
+    attr.setXYZ(i, Math.cos(ang) * radius, Math.sin(ang) * radius, 0.04 + u * 0.92);
+  }
+  attr.needsUpdate = true;
+  group.userData.points.material.opacity = power * 0.5;
+  group.userData.points.visible = power > 0.05;
+}
+kamuiVortex = buildKamuiVortex();
 function emberTexture() {
   const canvas2 = document.createElement("canvas");
   canvas2.width = 64;
@@ -2698,7 +2945,7 @@ var flames = createFlames();
 var artReady = 0;
 function markArtReady() {
   artReady += 1;
-  if (artReady >= 3) window.__xrayArtReady = true;
+  if (artReady >= 4) window.__xrayArtReady = true;
 }
 var artLoader = new THREE4.TextureLoader();
 function loadArt(url) {
@@ -2714,7 +2961,1234 @@ function loadArt(url) {
 }
 var tsukuSkyMap = loadArt("./assets/tsukuyomi-sky.jpg?v=12");
 var crowMap = loadArt("./assets/crow.png?v=12");
-var susanooMap = loadArt("./assets/susanoo-aura.png?v=12");
+var shrineMap = loadArt("./assets/shrine-courtyard.jpg?v=15");
+var samuraiMap = loadArt("./assets/susanoo-samurai.jpg?v=15");
+var susDrag = { x: 0, y: 0 };
+function buildSusanooV15() {
+  const NOISE = `
+    float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    float noise(vec2 p){
+      vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+      float a = hash(i), b = hash(i + vec2(1.0, 0.0)), c = hash(i + vec2(0.0, 1.0)), d = hash(i + vec2(1.0, 1.0));
+      return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+    }
+    float fbm(vec2 p){
+      float v = 0.0; float a = 0.5;
+      for (int i = 0; i < 3; i++) { v += a * noise(p); p = p * 2.05 + vec2(1.7, 9.2); a *= 0.5; }
+      return v;
+    }
+  `;
+  const VCLAMP = `
+    col.r = min(col.r, col.b * 0.70 + 0.02);
+    col.g = min(col.g, col.b * 0.48 + 0.012);
+  `;
+  const plateVert = `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `;
+  const plateFrag = `
+    precision highp float;
+    uniform sampler2D uMap;
+    uniform float uTime;
+    uniform float uGain;
+    uniform float uAlpha;
+    uniform float uAspect;
+    uniform vec2 uShift;
+    uniform float uFlame;
+    varying vec2 vUv;
+    ${NOISE}
+    void main() {
+      float imgAspect = 1.777777;
+      float viewAspect = max(uAspect, 0.25);
+      vec2 uv = vUv;
+      if (viewAspect > imgAspect) {
+        float h = imgAspect / viewAspect;
+        uv.y = (uv.y - 1.0) * h + 1.0;
+      } else {
+        float wfit = viewAspect / imgAspect;
+        uv.x = (uv.x - 0.5) * wfit + 0.5;
+      }
+      uv += uShift;
+      if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) discard;
+      vec3 col = texture2D(uMap, uv).rgb;
+      float mag = smoothstep(0.10, 0.42, col.r - col.g) * smoothstep(0.06, 0.32, col.b - col.g);
+      col.r = mix(col.r, min(col.r, col.b * 0.55), mag);
+      col *= uGain;
+      vec2 figUv = uv - vec2(0.512, 0.205);
+      float fig = smoothstep(0.20, 0.045, length(figUv * vec2(2.15, 1.05)));
+      float ref = smoothstep(0.10, 0.02, length((uv - vec2(0.512, 0.07)) * vec2(2.6, 1.35)));
+      float cover = max(fig, ref) * uFlame;
+      float n1 = fbm(vec2(uv.x * 8.0 + 1.7, uv.y * 5.0 - uTime * 1.45));
+      float n2 = fbm(vec2(uv.x * 15.0, uv.y * 9.0 - uTime * 2.2));
+      float tongue = smoothstep(0.32, 0.82, n1 * 0.7 + n2 * 0.45);
+      vec3 flame = mix(vec3(0.118, 0.039, 0.235), vec3(0.298, 0.114, 0.584), tongue);
+      flame = mix(flame, vec3(0.486, 0.227, 0.929), smoothstep(0.55, 0.92, n2) * tongue);
+      flame.r = min(flame.r, flame.b * 0.68 + 0.02);
+      flame.g = min(flame.g, flame.b * 0.46);
+      col = mix(col, flame, cover);
+      col *= uGain;
+      float vig = smoothstep(0.02, 0.16, min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y)));
+      gl_FragColor = vec4(col, uAlpha * vig);
+    }
+  `;
+  const echoFrag = `
+    precision highp float;
+    uniform sampler2D uMap;
+    uniform float uAlpha;
+    uniform float uAspect;
+    uniform vec2 uShift;
+    uniform float uGain;
+    varying vec2 vUv;
+    void main() {
+      float imgAspect = 1.777777;
+      float viewAspect = max(uAspect, 0.25);
+      vec2 uv = vUv;
+      if (viewAspect > imgAspect) {
+        float h = imgAspect / viewAspect;
+        uv.y = (uv.y - 1.0) * h + 1.0;
+      } else {
+        float wfit = viewAspect / imgAspect;
+        uv.x = (uv.x - 0.5) * wfit + 0.5;
+      }
+      uv += uShift;
+      if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) discard;
+      vec3 tex = texture2D(uMap, uv).rgb;
+      float lum = dot(tex, vec3(0.25, 0.45, 0.30));
+      float vio = smoothstep(0.08, 0.42, tex.b - tex.g);
+      float energy = vio * smoothstep(0.05, 0.4, lum);
+      if (energy < 0.06) discard;
+      vec3 col = mix(vec3(0.298, 0.114, 0.584), vec3(0.486, 0.227, 0.929), energy);
+      col.r = min(col.r, col.b * 0.68 + 0.02);
+      col.g = min(col.g, col.b * 0.45);
+      gl_FragColor = vec4(col * uGain, energy * uAlpha);
+    }
+  `;
+  function makePlate(map, frag) {
+    const mat = new THREE4.ShaderMaterial({
+      uniforms: {
+        uMap: { value: map },
+        uTime: { value: 0 },
+        uGain: { value: 1 },
+        uAlpha: { value: 0 },
+        uAspect: { value: 1 },
+        uShift: { value: new THREE4.Vector2() },
+        uFlame: { value: 1 }
+      },
+      vertexShader: plateVert,
+      fragmentShader: frag,
+      transparent: true,
+      depthWrite: false,
+      depthTest: true,
+      side: THREE4.DoubleSide,
+      toneMapped: false
+    });
+    const mesh = new THREE4.Mesh(new THREE4.PlaneGeometry(1, 1), mat);
+    mesh.frustumCulled = false;
+    return mesh;
+  }
+  const susanoo = new THREE4.Group();
+  const shrine = makePlate(shrineMap, plateFrag);
+  shrine.userData.kind = "shrine";
+  shrine.userData.behind = 6.2;
+  shrine.userData.shift = 0.16;
+  shrine.userData.pad = 1.16;
+  shrine.renderOrder = -30;
+  const samurai = makePlate(samuraiMap, plateFrag);
+  samurai.userData.kind = "samurai";
+  samurai.userData.behind = 3.6;
+  samurai.userData.shift = 0.38;
+  samurai.userData.pad = 1.12;
+  samurai.renderOrder = -14;
+  const echo = makePlate(samuraiMap, echoFrag);
+  echo.userData.kind = "echo";
+  echo.userData.behind = 2.5;
+  echo.userData.shift = 0.55;
+  echo.userData.pad = 1.14;
+  echo.renderOrder = -8;
+  susanoo.add(shrine, samurai, echo);
+
+  const energyVert = `
+    varying vec3 vN;
+    varying vec3 vW;
+    varying float vAlong;
+    void main() {
+      vec4 w = modelMatrix * vec4(position, 1.0);
+      vW = w.xyz;
+      vN = normalize(mat3(modelMatrix) * normal);
+      vAlong = uv.y;
+      gl_Position = projectionMatrix * viewMatrix * w;
+    }
+  `;
+  const energyFrag = `
+    precision highp float;
+    uniform float uTime;
+    uniform float uGain;
+    varying vec3 vN;
+    varying vec3 vW;
+    varying float vAlong;
+    void main() {
+      vec3 n = normalize(vN);
+      vec3 viewDir = normalize(cameraPosition - vW);
+      float fres = pow(1.0 - abs(dot(n, viewDir)), 1.55);
+      float pulse = 0.92 + 0.08 * sin(uTime * 5.4 + vAlong * 12.0);
+      vec3 deep = vec3(0.045, 0.008, 0.11);
+      vec3 mid = vec3(0.10, 0.022, 0.28);
+      vec3 hot = vec3(0.16, 0.045, 0.46);
+      vec3 col = mix(deep, mid, 0.75);
+      col = mix(col, hot, fres * 0.7);
+      col *= pulse;
+      float a = mix(0.5, 0.72, fres) * clamp(uGain, 0.0, 1.0);
+      if (a < 0.04) discard;
+      gl_FragColor = vec4(col, a);
+    }
+  `;
+  function energyMat() {
+    return new THREE4.ShaderMaterial({
+      uniforms: { uTime: { value: 0 }, uGain: { value: 0 } },
+      vertexShader: energyVert,
+      fragmentShader: energyFrag,
+      transparent: true,
+      depthWrite: false,
+      depthTest: true,
+      side: THREE4.DoubleSide,
+      toneMapped: false
+    });
+  }
+  function ribbonGeometry(curve, widthAt) {
+    const segments = 36;
+    const frames = curve.computeFrenetFrames(segments, false);
+    const positions = [];
+    const uvs = [];
+    const indices = [];
+    for (let i = 0; i <= segments; i += 1) {
+      const t = i / segments;
+      const p = curve.getPointAt(t);
+      const side = frames.binormals[i];
+      const w = widthAt(t);
+      positions.push(p.x + side.x * w, p.y + side.y * w, p.z + side.z * w);
+      positions.push(p.x - side.x * w, p.y - side.y * w, p.z - side.z * w);
+      uvs.push(t, 1, t, 0);
+    }
+    for (let i = 0; i < segments; i += 1) {
+      const a = i * 2;
+      indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+    }
+    const geo = new THREE4.BufferGeometry();
+    geo.setAttribute("position", new THREE4.Float32BufferAttribute(positions, 3));
+    geo.setAttribute("uv", new THREE4.Float32BufferAttribute(uvs, 2));
+    geo.setIndex(indices);
+    geo.computeVertexNormals();
+    return geo;
+  }
+  const ribbonFrag = `
+    precision highp float;
+    uniform float uTime;
+    uniform float uGain;
+    varying vec2 vUv;
+    ${NOISE}
+    void main() {
+      float across = abs(vUv.y - 0.5) * 2.0;
+      float edge = smoothstep(1.0, 0.12, across);
+      float taper = smoothstep(0.0, 0.08, vUv.x) * smoothstep(1.0, 0.9, vUv.x);
+      float n = fbm(vec2(vUv.x * 3.2 - uTime * 0.85, vUv.y * 1.4));
+      float hot = smoothstep(0.35, 0.82, n);
+      vec3 col = mix(vec3(0.05, 0.01, 0.14), vec3(0.14, 0.035, 0.38), hot);
+      col = clamp(col, vec3(0.0), vec3(0.20, 0.06, 0.48));
+      float a = edge * taper * (0.28 + 0.5 * hot) * uGain;
+      if (a < 0.03) discard;
+      gl_FragColor = vec4(col, a);
+    }
+  `;
+  function ribbonMaterial() {
+    return new THREE4.ShaderMaterial({
+      uniforms: { uTime: { value: 0 }, uGain: { value: 0 } },
+      vertexShader: plateVert,
+      fragmentShader: ribbonFrag,
+      transparent: true,
+      depthWrite: false,
+      depthTest: false,
+      side: THREE4.DoubleSide,
+      toneMapped: false
+    });
+  }
+  function ribbonCurve(bulge, wave) {
+    const pts = [];
+    for (let i = 0; i <= 12; i += 1) {
+      const t = i / 12;
+      const y = -1 + t * 2;
+      const x = Math.sin(t * Math.PI) * bulge + Math.sin(t * Math.PI * 2.0) * wave;
+      const z = Math.sin(t * Math.PI) * 0.12;
+      pts.push(new THREE4.Vector3(x, y, z));
+    }
+    return new THREE4.CatmullRomCurve3(pts);
+  }
+  const ribGroup = new THREE4.Group();
+  ribGroup.userData.kind = "ribgroup";
+  const ribs = [];
+  const ribbonSpecs = [
+    { bulge: 0.95, wave: 0.22, delay: 0.5, side: -1, x: 0.78, thick: 0.2 },
+    { bulge: 0.62, wave: -0.16, delay: 0.68, side: -1, x: 0.46, thick: 0.13 },
+    { bulge: 0.95, wave: 0.22, delay: 0.56, side: 1, x: 0.78, thick: 0.2 },
+    { bulge: 0.62, wave: -0.16, delay: 0.74, side: 1, x: 0.46, thick: 0.13 }
+  ];
+  ribbonSpecs.forEach((spec) => {
+    const geo = ribbonGeometry(ribbonCurve(spec.bulge, spec.wave), (t) => {
+      const taper = Math.sin(t * Math.PI);
+      return (0.035 + taper * spec.thick) * (0.65 + 0.35 * taper);
+    });
+    const mesh = new THREE4.Mesh(geo, ribbonMaterial());
+    mesh.userData.kind = "ribbon";
+    mesh.userData.delay = spec.delay;
+    mesh.userData.side = spec.side;
+    mesh.userData.xFrac = spec.x;
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 4;
+    ribGroup.add(mesh);
+    ribs.push(mesh);
+  });
+  const armors = [];
+
+  const coreMat = new THREE4.ShaderMaterial({
+    uniforms: { uTime: { value: 0 }, uGain: { value: 0 } },
+    vertexShader: plateVert,
+    fragmentShader: `
+      precision highp float;
+      uniform float uTime;
+      uniform float uGain;
+      varying vec2 vUv;
+      ${NOISE}
+      void main() {
+        vec2 p = vUv - 0.5;
+        float r = length(p * vec2(0.9, 1.05));
+        float body = smoothstep(0.62, 0.08, r);
+        float n = fbm(vec2(p.x * 3.0, p.y * 2.2 - uTime * 0.8));
+        vec3 col = mix(vec3(0.118, 0.039, 0.235), vec3(0.298, 0.114, 0.584), body);
+        col = mix(col, vec3(0.455, 0.200, 0.900), smoothstep(0.5, 0.86, n) * 0.65);
+        col = clamp(col, vec3(0.0), vec3(0.48, 0.22, 0.92));
+        float a = body * (0.16 + 0.1 * n) * uGain;
+        if (a < 0.03) discard;
+        gl_FragColor = vec4(col, a);
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+    depthTest: true,
+    side: THREE4.DoubleSide,
+    toneMapped: false
+  });
+  const core = new THREE4.Mesh(new THREE4.PlaneGeometry(3.1, 3.4), coreMat);
+  core.position.set(0, 0.05, -1.35);
+  core.userData.kind = "core";
+  core.frustumCulled = false;
+  core.renderOrder = 2;
+  ribGroup.add(core);
+
+  const flameFrag = `
+    precision highp float;
+    uniform float uTime;
+    uniform float uGain;
+    uniform float uSeed;
+    varying vec2 vUv;
+    ${NOISE}
+    void main() {
+      float x = vUv.x - 0.5;
+      float y = vUv.y;
+      float n = fbm(vec2(x * 3.4 + uSeed, y * 2.6 - uTime * 1.55));
+      float n2 = fbm(vec2(x * 7.0 - uSeed, y * 5.2 - uTime * 2.25));
+      float side = smoothstep(0.52, 0.06, abs(x));
+      float mask = smoothstep(0.4, 0.78, n) * side * smoothstep(0.0, 0.06, y);
+      float hot = smoothstep(0.58, 0.92, n2) * mask;
+      vec3 col = mix(vec3(0.118, 0.039, 0.235), vec3(0.298, 0.114, 0.584), mask);
+      col = mix(col, vec3(0.455, 0.200, 0.900), hot * 0.8);
+      col = clamp(col, vec3(0.0), vec3(0.48, 0.22, 0.92));
+      float a = (mask * 0.34 + hot * 0.22) * uGain;
+      if (a < 0.03) discard;
+      gl_FragColor = vec4(col, a);
+    }
+  `;
+  const flames = [];
+  const flameSpecs = [
+    { x: 0, y: -0.35, z: -1.55, w: 2.5, h: 3.1, ry: 0, seed: 0.4 },
+    { x: -1.28, y: -0.42, z: -0.72, w: 1.15, h: 2.7, ry: 0.42, seed: 1.7 },
+    { x: 1.28, y: -0.42, z: -0.72, w: 1.15, h: 2.7, ry: -0.42, seed: 3.1 }
+  ];
+  flameSpecs.forEach((spec) => {
+    const mat = new THREE4.ShaderMaterial({
+      uniforms: { uTime: { value: 0 }, uGain: { value: 0 }, uSeed: { value: spec.seed } },
+      vertexShader: plateVert,
+      fragmentShader: flameFrag,
+      transparent: true,
+      depthWrite: false,
+      depthTest: true,
+      side: THREE4.DoubleSide,
+      toneMapped: false
+    });
+    const mesh = new THREE4.Mesh(new THREE4.PlaneGeometry(spec.w, spec.h), mat);
+    mesh.position.set(spec.x, spec.y, spec.z);
+    mesh.rotation.y = spec.ry;
+    mesh.userData.kind = "vflame";
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 5;
+    ribGroup.add(mesh);
+    flames.push(mesh);
+  });
+  susanoo.add(ribGroup);
+
+  const shockMat = new THREE4.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 },
+      uRad: { value: 0.2 },
+      uBoost: { value: 0 },
+      uAspect: { value: 1 },
+        uHole: { value: 0.16 }
+    },
+    vertexShader: plateVert,
+    fragmentShader: `
+      precision highp float;
+      uniform float uRad;
+      uniform float uBoost;
+      uniform float uAspect;
+      uniform float uHole;
+      varying vec2 vUv;
+      void main() {
+        vec2 p = (vUv - 0.5) * vec2(max(uAspect, 0.3), 1.0);
+        float r = length(p);
+        if (r < uHole) discard;
+        float ring = exp(-abs(r - uRad) * 22.0);
+        float ring2 = exp(-abs(r - uRad * 0.72) * 12.0);
+        vec3 col = vec3(0.298, 0.114, 0.584) * ring + vec3(0.455, 0.200, 0.900) * ring2;
+        col = clamp(col, vec3(0.0), vec3(0.48, 0.22, 0.92));
+        float a = max(ring, ring2 * 0.7) * uBoost;
+        if (a < 0.03) discard;
+        gl_FragColor = vec4(col, a);
+      }
+    `,
+    transparent: true,
+      depthWrite: false,
+      depthTest: true,
+      side: THREE4.DoubleSide,
+      toneMapped: false
+    });
+  const shock = new THREE4.Mesh(new THREE4.PlaneGeometry(1, 1), shockMat);
+  shock.userData.kind = "shock";
+  shock.userData.z = -1.7;
+  shock.frustumCulled = false;
+  shock.renderOrder = 6;
+  susanoo.add(shock);
+
+  const groundMat = new THREE4.ShaderMaterial({
+    uniforms: { uRad: { value: 0.2 }, uBoost: { value: 0 } },
+    vertexShader: plateVert,
+    fragmentShader: `
+      precision highp float;
+      uniform float uRad;
+      uniform float uBoost;
+      varying vec2 vUv;
+      void main() {
+        vec2 p = (vUv - 0.5) * 2.0;
+        p.y *= 0.62;
+        float r = length(p);
+        float ring = exp(-abs(r - uRad) * 14.0);
+        float ring2 = exp(-abs(r - uRad * 0.55) * 8.0);
+        vec3 col = vec3(0.160, 0.045, 0.380) * ring2 + vec3(0.455, 0.200, 0.900) * ring;
+        col = clamp(col, vec3(0.0), vec3(0.48, 0.22, 0.92));
+        float a = max(ring, ring2 * 0.55) * uBoost;
+        if (a < 0.03) discard;
+        gl_FragColor = vec4(col, a);
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+    depthTest: true,
+    side: THREE4.DoubleSide,
+    toneMapped: false
+  });
+  const ground = new THREE4.Mesh(new THREE4.PlaneGeometry(1, 1), groundMat);
+  ground.rotation.x = -Math.PI / 2;
+  ground.userData.kind = "ground";
+  ground.frustumCulled = false;
+  ground.renderOrder = 2;
+  susanoo.add(ground);
+
+  const rainFrag = `
+    precision highp float;
+    uniform float uTime;
+    uniform float uAlpha;
+    uniform float uAspect;
+    uniform float uSpeed;
+    varying vec2 vUv;
+    void main() {
+      vec2 p = vUv * vec2(max(uAspect, 0.3), 1.0);
+      float diag = p.x * 0.62 + p.y;
+      float lane = fract(p.x * 36.0 + p.y * 9.0);
+      float mask = smoothstep(0.0, 0.012, lane) * (1.0 - smoothstep(0.012, 0.04, lane));
+      float fall = fract(diag * 1.8 - uTime * uSpeed);
+      float drop = smoothstep(0.0, 0.05, fall) * (1.0 - smoothstep(0.18, 0.48, fall));
+      float a = mask * drop * uAlpha;
+      if (a < 0.02) discard;
+      gl_FragColor = vec4(vec3(0.62, 0.7, 0.82), a);
+    }
+  `;
+  const rains = [];
+  [{ z: -8.2, shift: 0.2, speed: 0.45, order: -6 }, { z: -2.2, shift: 0.55, speed: 0.85, order: 7 }].forEach((spec) => {
+    const mat = new THREE4.ShaderMaterial({
+      uniforms: {
+        uTime: { value: 0 },
+        uAlpha: { value: 0 },
+        uAspect: { value: 1 },
+        uSpeed: { value: spec.speed }
+      },
+      vertexShader: plateVert,
+      fragmentShader: rainFrag,
+      transparent: true,
+      depthWrite: false,
+      depthTest: true,
+      side: THREE4.DoubleSide,
+      toneMapped: false
+    });
+    const mesh = new THREE4.Mesh(new THREE4.PlaneGeometry(1, 1), mat);
+    mesh.userData.kind = "rain";
+    mesh.userData.z = spec.z;
+    mesh.userData.shift = spec.shift;
+    mesh.frustumCulled = false;
+    mesh.renderOrder = spec.order;
+    susanoo.add(mesh);
+    rains.push(mesh);
+  });
+
+  const debrisCount = 26;
+  const debris = new THREE4.InstancedMesh(
+    new THREE4.IcosahedronGeometry(1, 0),
+    new THREE4.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }),
+    debrisCount
+  );
+  const debrisSeeds = [];
+  for (let i = 0; i < debrisCount; i += 1) {
+    debrisSeeds.push({
+      ang: Math.random() * Math.PI * 2,
+      rad: 1.15 + Math.random() * 1.15,
+      y: (Math.random() - 0.42) * 1.7,
+      z: -0.85 - Math.random() * 1.35,
+      spin: 0.6 + Math.random() * 2.4,
+      speed: 0.18 + Math.random() * 0.45,
+      size: 0.035 + Math.random() * 0.05,
+      phase: Math.random() * 6.28
+    });
+    const hot = i % 4 === 0;
+    debris.setColorAt(i, new THREE4.Color(hot ? "#3b2170" : "#1a1228"));
+  }
+  if (debris.instanceColor) debris.instanceColor.needsUpdate = true;
+  debris.userData.kind = "debris";
+  debris.userData.seeds = debrisSeeds;
+  debris.userData.dummy = new THREE4.Object3D();
+  debris.frustumCulled = false;
+  debris.renderOrder = 6;
+  susanoo.add(debris);
+
+  function moteTexture(stops) {
+    const canvas2 = document.createElement("canvas");
+    canvas2.width = 64;
+    canvas2.height = 64;
+    const ctx = canvas2.getContext("2d");
+    const grd = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+    stops.forEach((stop) => grd.addColorStop(stop[0], stop[1]));
+    ctx.fillStyle = grd;
+    ctx.fillRect(0, 0, 64, 64);
+    const tex = new THREE4.CanvasTexture(canvas2);
+    tex.colorSpace = THREE4.SRGBColorSpace;
+    return tex;
+  }
+  const violetSprite = moteTexture([
+    [0, "rgba(124,58,237,0.95)"],
+    [0.42, "rgba(76,29,149,0.55)"],
+    [1, "rgba(30,10,60,0)"]
+  ]);
+  function makePoints(count, color, map, size) {
+    const pos = new Float32Array(count * 3);
+    const seeds = [];
+    for (let i = 0; i < count; i += 1) {
+      seeds.push({
+        ang: Math.random() * Math.PI * 2,
+        rad: 0.35 + Math.random() * 1.5,
+        y: Math.random(),
+        z: -0.2 - Math.random() * 1.6,
+        speed: 0.15 + Math.random() * 0.45
+      });
+      pos[i * 3 + 1] = (Math.random() - 0.5) * 3;
+    }
+    const geo = new THREE4.BufferGeometry();
+    geo.setAttribute("position", new THREE4.BufferAttribute(pos, 3));
+    const mat = new THREE4.PointsMaterial({
+      color,
+      map,
+      size,
+      transparent: true,
+      opacity: 0.9,
+      depthWrite: false,
+      depthTest: true,
+      blending: THREE4.NormalBlending,
+      sizeAttenuation: true,
+      toneMapped: false
+    });
+    const pts = new THREE4.Points(geo, mat);
+    pts.userData.seeds = seeds;
+    pts.frustumCulled = false;
+    return pts;
+  }
+  const warm = makePoints(42, 0xff4a1a, emberMap, 0.1);
+  warm.userData.kind = "warm";
+  warm.renderOrder = 8;
+  const motes = makePoints(28, 0x7c3aed, violetSprite, 0.16);
+  motes.userData.kind = "mote";
+  motes.renderOrder = 7;
+  susanoo.add(warm, motes);
+
+  const crimMat = new THREE4.ShaderMaterial({
+    uniforms: { uAmp: { value: 0 } },
+    vertexShader: plateVert,
+    fragmentShader: `
+      precision highp float;
+      uniform float uAmp;
+      varying vec2 vUv;
+      void main() {
+        vec2 p = vUv - 0.5;
+        float x = abs(p.x);
+        float y = p.y;
+        float spike = exp(-abs(y) * 28.0) * exp(-x * 3.4);
+        float core = exp(-length(p) * 10.0);
+        vec3 col = vec3(0.78, 0.02, 0.045) * spike + vec3(1.0, 0.07, 0.05) * core;
+        float a = (spike * 0.85 + core) * uAmp;
+        if (a < 0.03) discard;
+        gl_FragColor = vec4(col, a);
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+    depthTest: false,
+    side: THREE4.DoubleSide,
+    blending: THREE4.AdditiveBlending,
+    toneMapped: false
+  });
+  const crim = new THREE4.Mesh(new THREE4.PlaneGeometry(1, 1), crimMat);
+  crim.userData.kind = "crim";
+  crim.frustumCulled = false;
+  crim.renderOrder = 18;
+  susanoo.add(crim);
+
+  const chakraVert = `
+    varying vec3 vN;
+    varying vec3 vW;
+    varying vec3 vLocal;
+    void main() {
+      vLocal = position;
+      vec4 w = modelMatrix * vec4(position, 1.0);
+      vW = w.xyz;
+      vN = normalize(mat3(modelMatrix) * normal);
+      gl_Position = projectionMatrix * viewMatrix * w;
+    }
+  `;
+  const chakraFrag = `
+    precision highp float;
+    uniform float uTime;
+    uniform float uReveal;
+    uniform float uGain;
+    uniform float uMinY;
+    uniform float uMaxY;
+    varying vec3 vN;
+    varying vec3 vW;
+    varying vec3 vLocal;
+    ${NOISE}
+    void main() {
+      vec3 n = normalize(vN);
+      vec3 viewDir = normalize(cameraPosition - vW);
+      float fres = pow(1.0 - abs(dot(n, viewDir)), 3.4);
+      vec3 keyL = normalize(vec3(0.42, 0.72, 0.5));
+      float ndl = clamp(dot(n, keyL), 0.0, 1.0);
+      vec3 halfV = normalize(keyL + viewDir);
+      float spec = pow(clamp(dot(n, halfV), 0.0, 1.0), 56.0);
+      float span = max(uMaxY - uMinY, 0.001);
+      float h = clamp((vLocal.y - uMinY) / span, 0.0, 1.0);
+      float shown = smoothstep(uReveal + 0.015, uReveal - 0.11, h);
+      float scan = exp(-pow((h - uReveal) * 18.0, 2.0));
+      float vein = fbm(vec2(vLocal.x * 5.5 + vLocal.z * 3.4, vLocal.y * 2.6 - uTime * 0.5));
+      float flow = smoothstep(0.62, 0.9, vein);
+      vec3 obsidian = vec3(0.012, 0.006, 0.028);
+      vec3 indigo = vec3(0.055, 0.022, 0.11);
+      vec3 violet = vec3(0.42, 0.16, 0.82);
+      vec3 lav = vec3(0.72, 0.64, 0.96);
+      vec3 frost = vec3(0.88, 0.84, 1.0);
+      vec3 col = mix(obsidian, indigo, smoothstep(0.35, 1.0, ndl) * 0.55);
+      col = mix(col, violet, pow(fres, 2.8) * 0.95);
+      col = mix(col, lav, pow(fres, 5.5));
+      col = mix(col, frost, pow(fres, 11.0));
+      col += frost * spec * ndl * 0.22;
+      col += violet * flow * pow(fres, 3.0) * 0.12;
+      col += vec3(0.35, 0.12, 0.72) * scan * shown * 0.4;
+      col.r = min(col.r, col.b * 0.92);
+      col.g = min(col.g, col.b * 0.86);
+      float hem = smoothstep(0.1, 0.0, h);
+      float a = shown * mix(0.96, 0.42, hem) * uGain;
+      if (a < 0.02) discard;
+      gl_FragColor = vec4(col, a);
+    }
+  `;
+  const chakraMat = new THREE4.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 },
+      uReveal: { value: 0 },
+      uGain: { value: 0 },
+      uMinY: { value: 0 },
+      uMaxY: { value: 1 }
+    },
+    vertexShader: chakraVert,
+    fragmentShader: chakraFrag,
+    transparent: true,
+    depthWrite: true,
+    depthTest: true,
+    side: THREE4.FrontSide,
+    toneMapped: false
+  });
+  const eyeFlareMat = new THREE4.ShaderMaterial({
+    uniforms: { uTime: { value: 0 }, uGain: { value: 0 } },
+    vertexShader: `
+      varying vec3 vN;
+      varying vec3 vW;
+      void main() {
+        vec4 w = modelMatrix * vec4(position, 1.0);
+        vW = w.xyz;
+        vN = normalize(mat3(modelMatrix) * normal);
+        gl_Position = projectionMatrix * viewMatrix * w;
+      }
+    `,
+    fragmentShader: `
+      precision highp float;
+      uniform float uGain;
+      varying vec3 vN;
+      varying vec3 vW;
+      void main() {
+        vec3 col = vec3(0.82, 0.74, 1.0);
+        col.r = min(col.r, col.b * 0.94);
+        col.g = min(col.g, col.b * 0.9);
+        gl_FragColor = vec4(col, uGain);
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+    depthTest: true,
+    toneMapped: false
+  });
+  const summonFlameVert = `
+    uniform float uTime;
+    uniform float uSpread;
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      vec4 world = modelMatrix * vec4(position, 1.0);
+      vec3 radial = vec3(world.x, 0.0, world.z);
+      float rlen = length(radial);
+      vec3 outward = rlen > 0.05 ? radial / rlen : vec3(0.0, 0.0, 1.0);
+      float lift = uv.y * uv.y;
+      world.xyz += outward * lift * uSpread;
+      world.x += sin(uTime * 1.6 + uv.y * 5.0) * 0.05 * uv.y;
+      world.z += cos(uTime * 1.3 + uv.y * 4.0) * 0.04 * uv.y;
+      gl_Position = projectionMatrix * viewMatrix * world;
+    }
+  `;
+  const summonFlameFrag = `
+    precision highp float;
+    uniform float uTime;
+    uniform float uGain;
+    uniform float uSoft;
+    varying vec2 vUv;
+    ${NOISE}
+    void main() {
+      float rise = vUv.y + uTime * 0.55;
+      float n = fbm(vec2(vUv.x * 3.4 + sin(rise * 2.2) * 0.15, rise * 4.8));
+      float n2 = fbm(vec2(vUv.x * 8.0 - uTime * 0.2, rise * 9.0));
+      float tongue = smoothstep(0.28, 0.82, n * 0.62 + n2 * 0.5);
+      float edge = smoothstep(0.5, 0.02, abs(vUv.x - 0.5));
+      float tip = smoothstep(0.0, 0.18, vUv.y) * smoothstep(1.0, 0.42, vUv.y);
+      vec3 indigo = vec3(0.118, 0.106, 0.294);
+      vec3 deep = vec3(0.231, 0.114, 0.478);
+      vec3 royal = vec3(0.427, 0.157, 0.851);
+      vec3 pale = vec3(0.72, 0.74, 0.98);
+      vec3 col = mix(indigo, deep, tongue);
+      col = mix(col, royal, smoothstep(0.45, 0.8, tongue));
+      col = mix(col, pale, smoothstep(0.72, 0.96, n2) * tongue * (1.0 - vUv.y));
+      col.r = min(col.r, col.b * 0.72);
+      col.g = min(col.g, col.b * 0.62);
+      float a = edge * tip * (0.08 + 0.62 * tongue) * uGain * uSoft;
+      if (a < 0.015) discard;
+      gl_FragColor = vec4(col, a);
+    }
+  `;
+  function summonFlameMat(soft) {
+    return new THREE4.ShaderMaterial({
+      uniforms: { uTime: { value: 0 }, uGain: { value: 0 }, uSpread: { value: 0.15 }, uSoft: { value: soft } },
+      vertexShader: summonFlameVert,
+      fragmentShader: summonFlameFrag,
+      transparent: true,
+      depthWrite: false,
+      depthTest: true,
+      side: THREE4.DoubleSide,
+      toneMapped: false
+    });
+  }
+  const bedMat = summonFlameMat(1.0);
+  const auraMat = summonFlameMat(0.62);
+  const samurai3d = new THREE4.Group();
+  samurai3d.name = "samurai3d";
+  samurai3d.frustumCulled = false;
+  const flameG = new THREE4.Group();
+  const bedGeo = new THREE4.PlaneGeometry(0.85, 2.8, 1, 6);
+  for (let i = 0; i < 16; i += 1) {
+    const ang = (i / 16) * Math.PI * 2 + (i % 2) * 0.18;
+    const rad = 1.05 + (i % 4) * 0.22;
+    const mesh = new THREE4.Mesh(bedGeo, bedMat);
+    mesh.position.set(Math.sin(ang) * rad * 0.85, -0.35 + (i % 3) * 0.12, Math.cos(ang) * rad * 0.62 - 1.45);
+    mesh.rotation.y = ang * 0.42;
+    mesh.scale.set(0.85 + (i % 3) * 0.18, 0.9 + (i % 4) * 0.16, 1);
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 6;
+    flameG.add(mesh);
+  }
+  const auraGeo = new THREE4.PlaneGeometry(1.35, 2.2, 1, 6);
+  for (let i = 0; i < 12; i += 1) {
+    const ang = (i / 12) * Math.PI * 2;
+    const layer = i % 3;
+    const rad = 1.35 + layer * 0.38;
+    const mesh = new THREE4.Mesh(auraGeo, auraMat);
+    mesh.position.set(Math.sin(ang) * rad * 0.7, 1.15 + layer * 0.85, Math.cos(ang) * rad * 0.5 - 1.15);
+    mesh.rotation.y = ang * 0.55;
+    mesh.scale.set(1.05 + layer * 0.2, 1.1 + layer * 0.15, 1);
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 5;
+    flameG.add(mesh);
+  }
+  const sparkCount = 96;
+  const sparkSeeds = [];
+  const sparkPos = new Float32Array(sparkCount * 3);
+  for (let i = 0; i < sparkCount; i += 1) {
+    sparkSeeds.push({
+      ang: Math.random() * Math.PI * 2,
+      rad: 0.45 + Math.random() * 1.5,
+      y: Math.random(),
+      speed: 0.18 + Math.random() * 0.45,
+      drift: 0.15 + Math.random() * 0.35
+    });
+  }
+  const sparkGeo = new THREE4.BufferGeometry();
+  sparkGeo.setAttribute("position", new THREE4.BufferAttribute(sparkPos, 3));
+  const sparkSprite = document.createElement("canvas");
+  sparkSprite.width = 32;
+  sparkSprite.height = 32;
+  const sparkCtx = sparkSprite.getContext("2d");
+  const sparkGrad = sparkCtx.createRadialGradient(16, 16, 0, 16, 16, 16);
+  sparkGrad.addColorStop(0, "rgba(238,240,255,0.95)");
+  sparkGrad.addColorStop(0.35, "rgba(124,58,237,0.55)");
+  sparkGrad.addColorStop(1, "rgba(30,27,75,0)");
+  sparkCtx.fillStyle = sparkGrad;
+  sparkCtx.fillRect(0, 0, 32, 32);
+  const sparks = new THREE4.Points(sparkGeo, new THREE4.PointsMaterial({
+    color: 0xc4b5fd,
+    map: new THREE4.CanvasTexture(sparkSprite),
+    size: 0.09,
+    transparent: true,
+    opacity: 0.85,
+    depthWrite: false,
+    depthTest: true,
+    sizeAttenuation: true,
+    toneMapped: false
+  }));
+  sparks.userData.seeds = sparkSeeds;
+  sparks.frustumCulled = false;
+  sparks.renderOrder = 7;
+  flameG.add(sparks);
+  samurai3d.add(flameG);
+  samurai3d.userData.parts = { flameG, bedMat, auraMat, sparks, chakraMat, eyeFlareMat, ready: false };
+  susanoo.add(samurai3d);
+  const samuraiLoader = new GLTFLoader();
+  samuraiLoader.setMeshoptDecoder(MeshoptDecoder);
+  samuraiLoader.load("assets/susanoo-samurai.glb?v=16", (gltf) => {
+    const model = gltf.scene;
+    model.traverse((obj) => {
+      if (!obj.isMesh) return;
+      if (!obj.geometry.getAttribute("normal")) obj.geometry.computeVertexNormals();
+      obj.material = chakraMat;
+      obj.castShadow = false;
+      obj.receiveShadow = false;
+      obj.frustumCulled = false;
+      obj.renderOrder = 2;
+    });
+    const box = new THREE4.Box3().setFromObject(model);
+    const size = box.getSize(new THREE4.Vector3());
+    const center = box.getCenter(new THREE4.Vector3());
+    const scale = 6.45 / Math.max(size.y, 0.001);
+    model.position.set(-center.x, -center.y, -center.z);
+    const pose = new THREE4.Group();
+    pose.add(model);
+    pose.scale.setScalar(scale);
+    pose.rotation.y = -0.38;
+    pose.position.set(0.05, 4.22 - size.y * 0.5 * scale, -0.95);
+    chakraMat.uniforms.uMinY.value = box.min.y;
+    chakraMat.uniforms.uMaxY.value = box.max.y;
+    const slitGeo = new THREE4.PlaneGeometry(1, 1);
+    [-1, 1].forEach((side) => {
+      const flare = new THREE4.Mesh(slitGeo, eyeFlareMat);
+      flare.scale.set(0.034, 0.007, 1);
+      flare.position.set(side * 0.09, 0.674, 0.108);
+      flare.rotation.z = side * -0.08;
+      flare.renderOrder = 5;
+      model.add(flare);
+    });
+    samurai3d.add(pose);
+    samurai3d.userData.model = model;
+    samurai3d.userData.parts.ready = true;
+    window.__xraySamuraiReady = true;
+    window.__xraySamuraiBox = {
+      min: box.min.toArray(),
+      max: box.max.toArray(),
+      size: size.toArray(),
+      scale
+    };
+  }, undefined, (err) => {
+    console.error(err);
+    window.__xrayPageErrors = window.__xrayPageErrors || [];
+    window.__xrayPageErrors.push(String(err && err.message ? err.message : err));
+  });
+
+  susanoo.userData.rig = {
+    shrine, samurai, echo, ribGroup, ribs, armors, core, flames, shock, ground, rains, debris, warm, motes, crim, samurai3d
+  };
+  susanoo.visible = false;
+  scene.add(susanoo);
+  return susanoo;
+}
+var susFrame = {
+  held: false,
+  blend: 0,
+  pos: null,
+  target: null
+};
+function releaseSusanooFrame() {
+  if (backdrop) backdrop.visible = true;
+  if (!susFrame.held) return;
+  controls.target.copy(susFrame.target);
+  camera.position.copy(susFrame.pos);
+  camera.lookAt(controls.target);
+  seqCam.dir = null;
+  susFrame.held = false;
+  susFrame.blend = 0;
+  susFrame.yaw = null;
+  if (camera.aspect >= 1) controls.maxDistance = 8;
+}
+function susanooPoseNow() {
+  const blend = susFrame.blend;
+  const tanV = Math.tan(THREE4.MathUtils.degToRad(camera.fov * 0.5));
+  const far = 1 / (tanV * 0.32);
+  const near = Math.max(susFrame.pos.distanceTo(susFrame.target), 1.2);
+  const dist = THREE4.MathUtils.lerp(near, far, blend);
+  const lookY = THREE4.MathUtils.lerp(susFrame.target.y, susFrame.target.y + 1.05, blend);
+  let flat = susFrame.yaw;
+  if (!flat) {
+    flat = susFrame.pos.clone().sub(susFrame.target);
+    flat.y = 0;
+    if (flat.lengthSq() < 1e-6) flat.set(0, 0, 1);
+    flat.normalize();
+  }
+  return { dist, lookY, flat };
+}
+function poseSusanooCamera(age, dt) {
+  if (!susFrame.held || !susFrame.pos) return;
+  const goal = smoothstep(0.4, 1.45, age);
+  const k = 1 - Math.exp(-(dt || 0.016) * 2.4);
+  susFrame.blend += (goal - susFrame.blend) * k;
+  const pose = susanooPoseNow();
+  camera.position.set(pose.flat.x * pose.dist, pose.lookY, pose.flat.z * pose.dist);
+  controls.target.set(susFrame.target.x, pose.lookY, susFrame.target.z);
+  camera.lookAt(controls.target);
+  controls.maxDistance = Math.max(18, pose.dist + 4);
+}
+function updateArmoredSusanoo(group, time, age, turn) {
+  const parts = group.userData.parts;
+  if (!parts) return;
+  const rise = smoothstep(0.5, 2.15, age);
+  const reveal = THREE4.MathUtils.lerp(0.32, 1.08, smoothstep(0.55, 2.45, age));
+  const lock = smoothstep(2.2, 2.8, age);
+  const ready = Boolean(parts.ready);
+  parts.chakraMat.uniforms.uTime.value = time;
+  parts.chakraMat.uniforms.uReveal.value = reveal;
+  parts.chakraMat.uniforms.uGain.value = ready ? smoothstep(0.45, 1.15, age) : 0;
+  parts.eyeFlareMat.uniforms.uTime.value = time;
+  parts.eyeFlareMat.uniforms.uGain.value = ready ? smoothstep(1.35, 2.15, age) : 0;
+  const surge = ready ? smoothstep(0.28, 0.7, age) * (0.65 + 0.35 * (1.0 - smoothstep(1.1, 2.2, age))) : 0;
+  const flameGain = ready ? Math.max(surge, rise * 0.85) * (0.9 + 0.1 * Math.sin(time * 3.2)) : 0;
+  const spread = 0.18 + surge * 0.55 + rise * 0.22;
+  parts.bedMat.uniforms.uTime.value = time;
+  parts.bedMat.uniforms.uGain.value = flameGain;
+  parts.bedMat.uniforms.uSpread.value = spread;
+  parts.auraMat.uniforms.uTime.value = time;
+  parts.auraMat.uniforms.uGain.value = flameGain * 0.85;
+  parts.auraMat.uniforms.uSpread.value = spread * 1.35;
+  parts.flameG.visible = ready && flameGain > 0.04;
+  const sparkAttr = parts.sparks.geometry.getAttribute("position");
+  const sparkSeeds = parts.sparks.userData.seeds;
+  const sparkSpan = 4.4;
+  for (let i = 0; i < sparkSeeds.length; i += 1) {
+    const s = sparkSeeds[i];
+    const y = ((s.y * sparkSpan + time * s.speed * (1.4 + surge)) % sparkSpan) - 0.6;
+    const climb = Math.max(0, y + 0.2) / sparkSpan;
+    const rad = s.rad * (0.75 + climb * s.drift);
+    const ang = s.ang + time * 0.05;
+    sparkAttr.setXYZ(i, Math.sin(ang) * rad, y, Math.cos(ang) * rad * 0.7 - 1.35);
+  }
+  sparkAttr.needsUpdate = true;
+  parts.sparks.material.opacity = flameGain * 0.8;
+  parts.sparks.visible = flameGain > 0.05;
+  const breathe = Math.sin(time * 1.25) * 0.04 * lock;
+  group.position.y = THREE4.MathUtils.lerp(-0.42, 0, rise) + breathe;
+  group.rotation.y = Math.sin(time * 0.5) * 0.045 * lock + THREE4.MathUtils.clamp(turn, -0.35, 0.35);
+  group.rotation.z = Math.sin(time * 0.38) * 0.012 * lock;
+  group.visible = ready && age > 0.42;
+}
+function updateSusanooV15(time, step, age) {
+  if (!susFrame.held) {
+    susFrame.pos = camera.position.clone();
+    susFrame.target = controls.target.clone();
+    susFrame.held = true;
+    susFrame.blend = 0;
+  }
+  const liveYaw = camera.position.clone().sub(controls.target);
+  liveYaw.y = 0;
+  if (liveYaw.lengthSq() > 0.04) {
+    if (!susFrame.yaw) susFrame.yaw = new THREE4.Vector3();
+    susFrame.yaw.copy(liveYaw).normalize();
+  }
+  if (backdrop) backdrop.visible = false;
+  const rig = powers.susanoo.userData.rig;
+  if (!rig) return;
+  const dragging = state.webcam && pointerDown;
+  if (!dragging) {
+    const damp = Math.exp(-step * 3.4);
+    susDrag.x *= damp;
+    susDrag.y *= damp;
+  }
+  const relX = camera.position.x - controls.target.x;
+  const relY = camera.position.y - controls.target.y;
+  const relZ = camera.position.z - controls.target.z;
+  const yaw = Math.atan2(relX, Math.max(0.35, relZ));
+  const pitch = Math.atan2(relY, Math.hypot(relX, relZ));
+  const trackX = state.webcam ? motionFx.aimX : cursor.active ? cursor.x * 0.4 : 0;
+  const trackY = state.webcam ? motionFx.aimY : cursor.active ? cursor.y * 0.3 : 0;
+  const span0 = viewSpanAt(0);
+  const paraX = (yaw * 0.38 + trackX * 0.26 + (state.webcam ? susDrag.x : 0)) * span0.halfW;
+  const paraY = (pitch * 0.3 + trackY * 0.18 + (state.webcam ? susDrag.y : 0)) * span0.halfH;
+  const shrineIn = smoothstep(0.52, 1.28, age);
+  const samuraiIn = smoothstep(1.78, 2.42, age);
+  const flameIn = smoothstep(0.58, 1.4, age);
+  const shockU = age / 1.28;
+  const shock = shockU > 0 && shockU < 1 ? Math.sin(Math.min(shockU, 1) * Math.PI) : 0;
+  const rainIn = smoothstep(1.45, 2.25, age);
+  const breathe = 1 + Math.sin(time * 1.7) * 0.018;
+  function placePlate(mesh, alpha, gain) {
+    const pose = susFrame.held && susFrame.pos ? susanooPoseNow() : null;
+    const dist = (pose ? pose.dist : Math.max(camera.position.length(), 4)) + (mesh.userData.behind || 3);
+    const shift = mesh.userData.shift || 0;
+    const camPos = pose ? _planePt.set(pose.flat.x * pose.dist, pose.lookY, pose.flat.z * pose.dist) : camera.position;
+    camera.getWorldDirection(_viewDir);
+    if (pose) _viewDir.set(-pose.flat.x, 0, -pose.flat.z);
+    mesh.position.copy(camPos).addScaledVector(_viewDir, dist);
+    mesh.position.x += paraX * shift;
+    mesh.position.y += paraY * shift * 0.45;
+    if (pose) {
+      mesh.quaternion.copy(camera.quaternion);
+      camera.position.copy(camPos);
+      camera.lookAt(pose.lookY ? controls.target.set(0, pose.lookY, 0) : controls.target);
+      mesh.quaternion.copy(camera.quaternion);
+      camera.position.copy(susFrame.pos);
+      controls.target.copy(susFrame.target);
+    } else mesh.quaternion.copy(camera.quaternion);
+    const halfH = Math.tan(THREE4.MathUtils.degToRad(camera.fov * 0.5)) * dist;
+    const halfW = halfH * Math.max(camera.aspect, 0.2);
+    const pad = mesh.userData.pad || 1.12;
+    mesh.scale.set(halfW * 2 * pad, halfH * 2 * pad, 1);
+    const uniforms = mesh.material.uniforms;
+    uniforms.uTime.value = time;
+    uniforms.uAlpha.value = alpha;
+    uniforms.uGain.value = gain;
+    uniforms.uAspect.value = Math.max(camera.aspect, 0.25);
+    uniforms.uShift.value.set(-paraX * shift * 0.01 / Math.max(halfW, 0.2), -paraY * shift * 0.008 / Math.max(halfH, 0.2));
+    mesh.visible = alpha > 0.02;
+  }
+  placePlate(rig.shrine, Math.max(shrineIn, samuraiIn * 0.95), 1.02);
+  placePlate(rig.samurai, 0, 0);
+  if (rig.samurai.material.uniforms.uFlame) rig.samurai.material.uniforms.uFlame.value = 0;
+  placePlate(rig.echo, 0, 0);
+  rig.samurai.visible = false;
+  rig.echo.visible = false;
+  if (rig.samurai3d) updateArmoredSusanoo(rig.samurai3d, time, age, (state.webcam ? motionFx.aimX : 0) * 0.28);
+  const poseNow = susFrame.pos ? susanooPoseNow() : null;
+  const ribbonDist = (poseNow ? poseNow.dist : Math.max(camera.position.length(), 6)) + 2.1;
+  const ribbonHalfH = Math.tan(THREE4.MathUtils.degToRad(camera.fov * 0.5)) * ribbonDist;
+  const ribbonHalfW = ribbonHalfH * Math.max(camera.aspect, 0.2);
+  const ribbonSpan = { halfH: ribbonHalfH, halfW: ribbonHalfW };
+  rig.ribGroup.position.set(0, 0, 0);
+  rig.ribGroup.quaternion.identity();
+  rig.ribGroup.scale.setScalar(1);
+  if (poseNow) {
+    _planePt.set(poseNow.flat.x * poseNow.dist, poseNow.lookY, poseNow.flat.z * poseNow.dist);
+    _viewDir.set(-poseNow.flat.x, 0, -poseNow.flat.z);
+  } else {
+    _planePt.copy(camera.position);
+    camera.getWorldDirection(_viewDir);
+  }
+  rig.ribs.forEach((mesh) => {
+    const delay = mesh.userData.delay || 0.5;
+    const k = smoothstep(delay, delay + 0.5, age);
+    mesh.material.uniforms.uTime.value = time;
+    mesh.material.uniforms.uGain.value = k * 0.9;
+    const side = mesh.userData.side || 1;
+    const xFrac = mesh.userData.xFrac || 0.72;
+    mesh.position.copy(_planePt).addScaledVector(_viewDir, ribbonDist);
+    mesh.position.x += side * ribbonHalfW * xFrac + paraX * 0.05;
+    mesh.position.y += paraY * 0.04;
+    mesh.quaternion.copy(camera.quaternion);
+    if (poseNow) {
+      camera.position.copy(_planePt);
+      camera.lookAt(0, poseNow.lookY, 0);
+      mesh.quaternion.copy(camera.quaternion);
+      camera.position.copy(susFrame.pos);
+      controls.target.copy(susFrame.target);
+    }
+    mesh.scale.set(side * ribbonHalfW * 0.42 * breathe, ribbonHalfH * 0.9 * (0.3 + 0.7 * k), 1);
+    mesh.visible = false;
+  });
+  const lock = smoothstep(1.9, 2.5, age);
+  const pop = Math.exp(-Math.max(0, age - 2.02) * 3.1);
+  rig.armors.forEach((mesh) => {
+    const delay = mesh.userData.delay || 1.95;
+    const k = smoothstep(delay, delay + 0.36, age) * lock;
+    mesh.material.uniforms.uTime.value = time;
+    mesh.material.uniforms.uGain.value = k * (0.88 + pop * 0.12);
+    const s = 0.25 + 0.75 * k;
+    const base = mesh.userData.baseScale;
+    mesh.scale.set(base.x * s * (1 + pop * 0.05), base.y * s * (1 + pop * 0.05), base.z * s);
+    mesh.visible = k > 0.04;
+  });
+  if (rig.core) {
+    rig.core.material.uniforms.uTime.value = time;
+    rig.core.material.uniforms.uGain.value = 0;
+    rig.core.visible = false;
+  }
+  rig.flames.forEach((mesh, index) => {
+    mesh.material.uniforms.uTime.value = time;
+    mesh.material.uniforms.uGain.value = index === 0 ? 0 : flameIn * 0.55;
+    mesh.visible = false;
+    const side = index === 0 ? 0 : index === 1 ? -1 : 1;
+    mesh.position.copy(_planePt).addScaledVector(_viewDir, (poseNow ? poseNow.dist : 8) + 2.4);
+    mesh.position.x += side * ribbonSpan.halfW * 0.22 + paraX * 0.05;
+    mesh.position.y -= ribbonSpan.halfH * 0.06;
+    mesh.scale.set(ribbonSpan.halfW * (index === 0 ? 0.42 : 0.22), ribbonSpan.halfH * 0.72, 1);
+    mesh.quaternion.copy(camera.quaternion);
+  });
+  rig.shock.position.set(paraX * 0.08, controls.target.y + paraY * 0.05, rig.shock.userData.z);
+  rig.shock.quaternion.copy(camera.quaternion);
+  const shockSpan = viewSpanAt(rig.shock.position.z);
+  rig.shock.scale.set(shockSpan.halfW * 2.15, shockSpan.halfH * 2.15, 1);
+  rig.shock.material.uniforms.uRad.value = 0.22 + shockU * 0.62;
+  rig.shock.material.uniforms.uBoost.value = shock * 0.95;
+  rig.shock.material.uniforms.uAspect.value = Math.max(camera.aspect, 0.25);
+  rig.shock.visible = shock > 0.03;
+  const groundScale = (0.8 + shockU * 4.2) * Math.max(ribbonSpan.halfW, 1.2);
+  rig.ground.position.set(paraX * 0.08, controls.target.y - ribbonSpan.halfH * 0.62, paraY * 0.04);
+  rig.ground.scale.set(groundScale, groundScale, 1);
+  rig.ground.material.uniforms.uRad.value = 0.18 + shockU * 0.7;
+  rig.ground.material.uniforms.uBoost.value = shock * 0.9;
+  rig.ground.visible = shock > 0.03;
+  rig.rains.forEach((mesh) => {
+    const shift = mesh.userData.shift;
+    mesh.position.set(paraX * shift, controls.target.y + paraY * shift * 0.6, mesh.userData.z);
+    mesh.quaternion.copy(camera.quaternion);
+    const span = viewSpanAt(mesh.position.z);
+    mesh.scale.set(span.halfW * 2.4, span.halfH * 2.4, 1);
+    mesh.material.uniforms.uTime.value = time;
+    mesh.material.uniforms.uAlpha.value = (mesh.userData.z < -4 ? 0.42 : 0.16) * (rainIn + shrineIn * 0.35);
+    mesh.material.uniforms.uAspect.value = Math.max(camera.aspect, 0.25);
+    mesh.visible = shrineIn > 0.2;
+  });
+  const dummy = rig.debris.userData.dummy;
+  const seeds = rig.debris.userData.seeds;
+  const scatter = 0.35 + 0.65 * Math.min(1, age / 0.8);
+  const kick = shock * 0.55;
+  for (let i = 0; i < seeds.length; i += 1) {
+    const s = seeds[i];
+    const a = s.ang + time * s.speed;
+    let x = Math.cos(a) * s.rad * (1 + kick);
+    let y = s.y + Math.sin(time * 0.7 + s.phase) * 0.12;
+    let z = s.z;
+    const dist = Math.hypot(x, y, z);
+    if (dist < 0.72) {
+      const push = 0.72 / Math.max(dist, 0.001);
+      x *= push;
+      y *= push;
+      z *= push;
+    }
+    dummy.position.set(x, y, z);
+    dummy.rotation.set(time * s.spin, time * s.spin * 0.73, a);
+    dummy.scale.setScalar(s.size * scatter * (1 + kick * 0.35));
+    dummy.updateMatrix();
+    rig.debris.setMatrixAt(i, dummy.matrix);
+  }
+  rig.debris.instanceMatrix.needsUpdate = true;
+  rig.debris.position.set(paraX * 0.08, 0, 0);
+  rig.debris.scale.setScalar(1);
+  rig.debris.visible = age > 0.28;
+  function stir(points, lift, tintAmp) {
+    const attr = points.geometry.getAttribute("position");
+    const list = points.userData.seeds;
+    const spanY = ribbonSpan.halfH * 1.6;
+    for (let i = 0; i < list.length; i += 1) {
+      const s = list[i];
+      const y = ((s.y * spanY + time * s.speed * lift) % spanY) - spanY * 0.45;
+      const ang = s.ang + time * 0.12;
+      const rad = s.rad * ribbonSpan.halfW * 0.35 * (1 + shock * 0.25);
+      let x = Math.cos(ang) * rad;
+      let z = s.z * 1.2;
+      const d = Math.hypot(x, y, z);
+      if (d < 1.15) {
+        const push = 1.15 / Math.max(d, 0.001);
+        x *= push;
+        z *= push;
+      }
+      attr.setXYZ(i, x + paraX * 0.04, y, z);
+    }
+    attr.needsUpdate = true;
+    points.material.opacity = tintAmp;
+    points.visible = tintAmp > 0.03;
+  }
+  stir(rig.warm, 0.55, smoothstep(0.7, 1.5, age) * 0.92);
+  stir(rig.motes, 0.95, flameIn * 0.88);
+  let crimAmp = 0;
+  if (age < 0.07) crimAmp = age / 0.07;
+  else if (age < 0.5) crimAmp = 1 - smoothstep(0.14, 0.5, age);
+  if (crimAmp > 0.02) {
+    eye.pupil.getWorldPosition(rig.crim.position);
+    rig.crim.position.z += 0.42;
+    rig.crim.quaternion.copy(camera.quaternion);
+    const span = viewSpanAt(rig.crim.position.z);
+    const unit = Math.min(span.halfW, span.halfH);
+    rig.crim.scale.set(unit * 1.35, unit * 0.72, 1);
+    rig.crim.material.uniforms.uAmp.value = crimAmp;
+    rig.crim.visible = true;
+  } else {
+    rig.crim.visible = false;
+    rig.crim.material.uniforms.uAmp.value = 0;
+  }
+}
+
 function createPowers() {
   const auraVert = `
     varying vec2 vUv;
@@ -2723,252 +4197,16 @@ function createPowers() {
       gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
     }
   `;
-  const auraFrag = `
-    precision highp float;
-    uniform sampler2D uMap;
-    uniform float uTime;
-    uniform float uGain;
-    uniform float uWarp;
-    uniform float uPhase;
-    varying vec2 vUv;
-    float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-    float noise(vec2 p) {
-      vec2 i = floor(p);
-      vec2 f = fract(p);
-      f = f * f * (3.0 - 2.0 * f);
-      float a = hash(i);
-      float b = hash(i + vec2(1.0, 0.0));
-      float c = hash(i + vec2(0.0, 1.0));
-      float d = hash(i + vec2(1.0, 1.0));
-      return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
-    }
-    float fbm(vec2 p) {
-      float v = 0.0;
-      float a = 0.5;
-      for (int i = 0; i < 4; i++) {
-        v += a * noise(p);
-        p = p * 2.05 + vec2(1.7, 9.2);
-        a *= 0.5;
-      }
-      return v;
-    }
-    float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
-    void main() {
-      vec2 p = vUv - 0.5;
-      float ax = abs(p.x) * 2.0;
-      float ay = abs(p.y) * 2.0;
-      float border = smoothstep(1.0, 0.84, max(ax, ay));
-      float oval = smoothstep(0.82, 0.18, length(p * vec2(1.22, 0.9)));
-      float gate = border * oval;
-      if (gate < 0.012) discard;
-      vec2 uv = clamp(vUv, 0.002, 0.998);
-      vec3 base = texture2D(uMap, uv).rgb;
-      float lum = luma(base);
-      float s = 0.0034;
-      float lL = luma(texture2D(uMap, clamp(uv + vec2(-s, 0.0), 0.0, 1.0)).rgb);
-      float lR = luma(texture2D(uMap, clamp(uv + vec2(s, 0.0), 0.0, 1.0)).rgb);
-      float lD = luma(texture2D(uMap, clamp(uv + vec2(0.0, -s), 0.0, 1.0)).rgb);
-      float lU = luma(texture2D(uMap, clamp(uv + vec2(0.0, s), 0.0, 1.0)).rgb);
-      float edge = smoothstep(0.035, 0.2, abs(lR - lL) + abs(lU - lD));
-      float n = noise(vec2(vUv.x * 3.1, vUv.y * 2.2 - uTime * 1.45));
-      float n2 = noise(vec2(vUv.x * 6.4 + 3.2, vUv.y * 2.8 - uTime * 2.35));
-      vec2 wuv = vec2(
-        vUv.x + (n - 0.5) * 0.11 * uWarp,
-        vUv.y - uTime * 0.92 * uWarp + (n2 - 0.5) * 0.07
-      );
-      float f = fbm(vec2(wuv.x * 4.2, wuv.y * 1.25));
-      float f2 = fbm(vec2(wuv.x * 8.5 + 1.7, wuv.y * 2.15 - uTime * 0.55));
-      float flame = clamp(f * 0.62 + f2 * 0.5, 0.0, 1.0);
-      vec3 deepV = vec3(0.045, 0.0, 0.13);
-      vec3 midV = vec3(0.15, 0.02, 0.46);
-      vec3 hotV = vec3(0.3, 0.08, 0.68);
-      vec3 graded = mix(deepV, midV, smoothstep(0.08, 0.5, lum));
-      graded = mix(graded, hotV, smoothstep(0.55, 0.92, lum));
-      vec3 plasma = mix(deepV, midV, smoothstep(0.22, 0.6, flame));
-      plasma = mix(plasma, hotV, smoothstep(0.58, 0.92, flame));
-      float mask = smoothstep(0.04, 0.2, lum);
-      float geyser = smoothstep(0.42, 0.96, vUv.y) * smoothstep(0.5, 0.9, flame) * smoothstep(0.34, 0.06, abs(vUv.x - 0.5));
-      mask = clamp(mask + geyser * 0.4, 0.0, 1.0);
-      float phase = clamp(uPhase, 0.0, 1.0);
-      float fill = smoothstep(0.06, 0.94, phase);
-      vec3 wire = vec3(0.55, 0.5, 0.78) * edge;
-      vec3 body = mix(wire, graded, fill);
-      vec3 col = mix(body, plasma, 0.28 * fill);
-      float breathe = 0.95 + 0.05 * sin(uTime * 7.2);
-      col *= uGain * breathe;
-      float sideFade = smoothstep(0.34, 0.14, abs(p.x));
-      float endFade = smoothstep(0.48, 0.28, abs(p.y));
-      float alpha = clamp(max(mask, edge * (1.0 - fill)) * gate * sideFade * endFade, 0.0, 0.88);
-      if (alpha < 0.03) discard;
-      gl_FragColor = vec4(col, alpha);
-    }
-  `;
-  function makeAura(z, height, gain, warp, blending) {
-    const width = height * (1024 / 1820);
-    const mat = new THREE4.ShaderMaterial({
-      uniforms: {
-        uMap: { value: susanooMap },
-        uTime: { value: 0 },
-        uGain: { value: gain },
-        uWarp: { value: warp },
-        uPhase: { value: 0 }
-      },
-      vertexShader: auraVert,
-      fragmentShader: auraFrag,
-      transparent: true,
-      depthWrite: false,
-      depthTest: true,
-      blending: blending || THREE4.AdditiveBlending,
-      side: THREE4.DoubleSide,
-      toneMapped: false
-    });
-    const mesh = new THREE4.Mesh(new THREE4.PlaneGeometry(width, height), mat);
-    mesh.position.set(0, 0.22, z);
-    mesh.userData.kind = "aura";
-    mesh.userData.baseY = 0.28;
-    mesh.userData.depth = z;
-    mesh.userData.fit = z < -2 ? 0.8 : 0.74;
-    mesh.userData.lag = z < -2 ? -0.03 : 0;
-    mesh.frustumCulled = false;
-    mesh.renderOrder = 1;
-    return mesh;
-  }
-  const susanoo = new THREE4.Group();
-  const auraBack = makeAura(-3.35, 9.1, 0.72, 1.05, THREE4.NormalBlending);
-  const auraFront = makeAura(-1.55, 8.05, 1.05, 0.8, THREE4.NormalBlending);
-  auraBack.renderOrder = 0;
-  auraFront.renderOrder = 2;
-  susanoo.add(auraBack, auraFront);
-  const burstMat = new THREE4.ShaderMaterial({
-    uniforms: { uTime: { value: 0 }, uRadius: { value: 0.2 }, uBoost: { value: 0 } },
-    vertexShader: auraVert,
-    fragmentShader: `
-      precision highp float;
-      uniform float uTime;
-      uniform float uRadius;
-      uniform float uBoost;
-      varying vec2 vUv;
-      float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-      void main() {
-        vec2 p = (vUv - 0.5) * vec2(1.05, 1.45);
-        float r = length(p);
-        float ring = exp(-abs(r - uRadius) * 14.0);
-        float up = exp(-abs(p.x) * 2.4) * smoothstep(-0.15, 0.55, p.y) * (1.0 - smoothstep(0.55, 1.05, p.y));
-        float streaks = pow(hash(vec2(floor(p.x * 18.0), floor((p.y - uTime * 1.6) * 3.0))), 6.0);
-        vec3 col = vec3(0.427, 0.102, 1.0) * ring;
-        col += vec3(0.702, 0.4, 1.0) * up * streaks * 1.15;
-        col += vec3(0.165, 0.0, 0.4) * up * 0.55;
-        float a = max(ring, up * (0.25 + streaks)) * uBoost;
-        if (a < 0.03) discard;
-        gl_FragColor = vec4(col * uBoost, a);
-      }
-    `,
-    transparent: true,
-    depthWrite: false,
-    depthTest: true,
-    blending: THREE4.AdditiveBlending,
-    side: THREE4.DoubleSide,
-    toneMapped: false
-  });
-  const burst = new THREE4.Mesh(new THREE4.PlaneGeometry(7.2, 8.4), burstMat);
-  burst.position.set(0, 0.8, -1.85);
-  burst.userData.kind = "burst";
-  burst.frustumCulled = false;
-  burst.renderOrder = 1;
-  susanoo.add(burst);
-  const flareMat = new THREE4.ShaderMaterial({
-    uniforms: { uAmp: { value: 0 } },
-    vertexShader: auraVert,
-    fragmentShader: `
-      precision highp float;
-      uniform float uAmp;
-      varying vec2 vUv;
-      void main() {
-        float x = abs(vUv.x - 0.5);
-        float y = vUv.y - 0.5;
-        float spike = exp(-abs(y) * 70.0);
-        float core = exp(-abs(y) * 240.0);
-        float along = exp(-x * 2.6);
-        float ghost = exp(-abs(y) * 36.0) * exp(-abs(x - 0.18) * 14.0);
-        vec3 col = vec3(0.427, 0.102, 1.0) * spike;
-        col += vec3(0.95, 0.92, 1.0) * core * 1.2;
-        col += vec3(0.702, 0.4, 1.0) * ghost * 0.4;
-        col *= along * uAmp;
-        float a = (spike * 0.85 + core) * along * uAmp;
-        if (a < 0.025) discard;
-        gl_FragColor = vec4(col, a);
-      }
-    `,
-    transparent: true,
-    depthWrite: false,
-    depthTest: false,
-    blending: THREE4.AdditiveBlending,
-    side: THREE4.DoubleSide,
-    toneMapped: false
-  });
-  const flare = new THREE4.Mesh(new THREE4.PlaneGeometry(1, 1), flareMat);
-  flare.userData.kind = "flare";
-  flare.frustumCulled = false;
-  flare.renderOrder = 14;
-  susanoo.add(flare);
-  const emberCount = 52;
-  const emberPos = new Float32Array(emberCount * 3);
-  const emberSeed = new Float32Array(emberCount);
-  const emberRad = new Float32Array(emberCount);
-  const emberAng = new Float32Array(emberCount);
-  const emberZ = new Float32Array(emberCount);
-  for (let i = 0; i < emberCount; i += 1) {
-    emberAng[i] = Math.random() * Math.PI * 2;
-    emberRad[i] = 1.2 + Math.random() * 1.55;
-    emberZ[i] = -0.35 - Math.random() * 2.5;
-    emberSeed[i] = Math.random();
-    emberPos[i * 3] = Math.cos(emberAng[i]) * emberRad[i];
-    emberPos[i * 3 + 1] = (Math.random() - 0.45) * 4.8;
-    emberPos[i * 3 + 2] = emberZ[i];
-  }
-  const emberGeo = new THREE4.BufferGeometry();
-  emberGeo.setAttribute("position", new THREE4.BufferAttribute(emberPos, 3));
-  const glowCanvas = document.createElement("canvas");
-  glowCanvas.width = 64;
-  glowCanvas.height = 64;
-  const glowCtx = glowCanvas.getContext("2d");
-  const glowGrd = glowCtx.createRadialGradient(32, 32, 0, 32, 32, 32);
-  glowGrd.addColorStop(0, "rgba(236,214,255,0.95)");
-  glowGrd.addColorStop(0.35, "rgba(179,102,255,0.62)");
-  glowGrd.addColorStop(1, "rgba(42,0,102,0)");
-  glowCtx.fillStyle = glowGrd;
-  glowCtx.fillRect(0, 0, 64, 64);
-  const violetMap = new THREE4.CanvasTexture(glowCanvas);
-  violetMap.colorSpace = THREE4.SRGBColorSpace;
-  const embers = new THREE4.Points(emberGeo, new THREE4.PointsMaterial({
-    color: 0xb366ff,
-    map: violetMap,
-    size: 0.13,
-    transparent: true,
-    opacity: 0.9,
-    depthWrite: false,
-    depthTest: true,
-    blending: THREE4.AdditiveBlending,
-    sizeAttenuation: true,
-    toneMapped: false
-  }));
-  embers.userData.kind = "chakra";
-  embers.userData.seed = emberSeed;
-  embers.userData.rad = emberRad;
-  embers.userData.ang = emberAng;
-  embers.userData.z = emberZ;
-  embers.frustumCulled = false;
-  embers.renderOrder = 2;
-  susanoo.add(embers);
-  susanoo.visible = false;
-  scene.add(susanoo);
-  const rim = new THREE4.PointLight(0x6a1bff, 0, 5.5, 2);
-  rim.position.set(-1.7, 0.25, 0.35);
-  const rimB = new THREE4.PointLight(0x6a1bff, 0, 5.5, 2);
-  rimB.position.set(1.65, 0.15, -0.85);
-  const dir = new THREE4.DirectionalLight(0x6a1bff, 0);
-  dir.position.set(0.4, 0.8, -3.2);
-  scene.add(rim, rimB, dir);
+  const susanoo = buildSusanooV15();
+  const rim = new THREE4.PointLight(0x7c3aed, 0, 14, 2);
+  rim.position.set(-1.1, 0.42, 2.15);
+  const rimB = new THREE4.PointLight(0x4c1d95, 0, 14, 2);
+  rimB.position.set(1.28, -0.28, 1.9);
+  const dir = new THREE4.DirectionalLight(0x4c1d95, 0);
+  dir.position.set(0.15, 1.45, -2.5);
+  const well = new THREE4.PointLight(0x7c3aed, 0, 14, 2);
+  well.position.set(0.05, -1.15, 2.05);
+  scene.add(rim, rimB, dir, well);
   const flock = new THREE4.Group();
   const crowFrag = `
     precision highp float;
@@ -3032,7 +4270,7 @@ function createPowers() {
   });
   flock.visible = false;
   scene.add(flock);
-  return { susanoo, flock, rim, rimB, dir };
+  return { susanoo, flock, rim, rimB, dir, well };
 }
 
 var powers = createPowers();
@@ -3132,7 +4370,7 @@ var _tsukuKey = new THREE4.Color("#2c0c12");
 var _tsukuRimCol = new THREE4.Color("#ff1630");
 var _tsukuFill = new THREE4.Color("#140408");
 var _tsukuSheen = new THREE4.Color("#c41428");
-var _susSheen = new THREE4.Color("#6a1bff");
+var _susSheen = new THREE4.Color("#7c3aed");
 var fx = { id: "", age: 0, shake: 0 };
 var motionFx = { aimX: 0, aimY: 0, blend: 0, surge: 0, energy: 0, spread: 0, attack: false, live: false };
 function viewSpanAt(zWorld) {
@@ -3152,10 +4390,14 @@ function syncPowers(time, dt) {
     fx.t0 = time;
   }
   fx.age = activeId ? Math.max(0, time - fx.t0) : 0;
-  const age = fx.age;
+  let age = fx.age;
   const susOn = on && pow === "susanoo";
   const tsukuOn = on && pow === "tsukuyomi";
   const kamuiOn = on && pow === "kamui";
+  if (susOn && params.has("susat")) {
+    const forced = Number(params.get("susat"));
+    if (Number.isFinite(forced)) age = Math.max(0, forced);
+  }
   powers.susanoo.visible = susOn;
   let flash = 0;
   let sky = 0;
@@ -3176,7 +4418,7 @@ function syncPowers(time, dt) {
     eye.scleraMat.clearcoat = eye.scleraMat.userData.baseClearcoat;
     eye.scleraMat.clearcoatRoughness = eye.scleraMat.userData.baseClearcoatRough;
     eye.scleraMat.envMapIntensity = THREE4.MathUtils.lerp(eye.scleraMat.userData.baseEnv, 0.82, Math.max(k, susOn ? 0.35 : 0));
-    eye.scleraMat.sheen = susOn ? 0.38 : eye.scleraMat.userData.baseSheenAmt;
+    eye.scleraMat.sheen = susOn ? 0.18 : eye.scleraMat.userData.baseSheenAmt;
     eye.corneaMat.clearcoatRoughness = eye.corneaMat.userData.baseClearcoatRough;
     eye.corneaMat.envMapIntensity = THREE4.MathUtils.lerp(eye.corneaMat.userData.baseEnv, 0.9, Math.max(k, susOn ? 0.25 : 0));
     if (k > 0.001) _sheen.copy(eye.scleraMat.userData.baseSheen).lerp(_tsukuSheen, k * 0.28);
@@ -3184,86 +4426,36 @@ function syncPowers(time, dt) {
     else _sheen.copy(eye.scleraMat.userData.baseSheen);
     eye.scleraMat.sheenColor.copy(_sheen);
   }
-  const susPhase = !susOn ? 0 : age < 0.3 ? 0 : age < 1.2 ? smoothstep(0.3, 1.2, age) : 1;
-  const flareAmp = !susOn ? 0 : age < 0.16 ? 1 : age < 0.32 ? 1 - smoothstep(0.16, 0.32, age) : 0;
-  let burstBoost = 0;
-  let burstRadius = 0.12;
-  if (susOn && age > 0.18 && age < 1.15) {
-    const u = (age - 0.18) / 0.97;
-    burstRadius = 0.08 + u * 1.28;
-    burstBoost = Math.sin(Math.min(u, 1) * Math.PI) * Math.exp(-Math.max(0, age - 0.34) * 1.35);
-  }
-  const geyser = susOn && age > 0.2 && age < 1.15 ? 2.65 : 1.5;
-  const erupt = susOn && age > 0.2 && age < 1.15 ? (age - 0.2) / 0.95 : 0;
-  powers.susanoo.traverse((obj) => {
-    if (obj.material && obj.material.uniforms && obj.material.uniforms.uTime) obj.material.uniforms.uTime.value = time;
-    if (obj.userData.kind === "aura") {
-      if (obj.material.uniforms.uPhase) obj.material.uniforms.uPhase.value = susPhase;
-      const lag = obj.userData.lag || 0;
-      _planePt.copy(camera.position);
-      const camLen = Math.max(0.001, _planePt.length());
-      _planePt.multiplyScalar(obj.userData.depth / camLen);
-      _planePt.y += obj.userData.baseY;
-      _planePt.x += camera.position.x * lag - motionFx.aimX * 0.32;
-      _planePt.y -= motionFx.aimY * 0.18;
-      obj.position.copy(_planePt);
-      obj.quaternion.copy(camera.quaternion);
-      const span = viewSpanAt(obj.position.z);
-      const geoW = obj.geometry.parameters.width;
-      const geoH = obj.geometry.parameters.height;
-      const fit = obj.userData.fit || 0.92;
-      const contain = Math.min((span.halfW * 2 * fit) / geoW, (span.halfH * 2 * fit) / geoH);
-      const pulse = 1 + Math.sin(time * 1.6 + lag * 10) * 0.02;
-      obj.scale.set(contain * pulse, contain * pulse, 1);
-    } else if (obj.userData.kind === "burst") {
-      obj.material.uniforms.uRadius.value = burstRadius;
-      obj.material.uniforms.uBoost.value = burstBoost;
-      obj.visible = burstBoost > 0.03;
-    } else if (obj.userData.kind === "flare") {
-      eye.pupil.getWorldPosition(obj.position);
-      obj.position.z += 0.46;
-      obj.quaternion.copy(camera.quaternion);
-      const span = viewSpanAt(obj.position.z);
-      obj.scale.set(span.halfW * 2.5, span.halfH * 0.46, 1);
-      obj.material.uniforms.uAmp.value = flareAmp;
-      obj.visible = flareAmp > 0.02;
-    } else if (obj.userData.kind === "chakra") {
-      const seed = obj.userData.seed;
-      const rad = obj.userData.rad;
-      const ang = obj.userData.ang;
-      const zz = obj.userData.z;
-      const attr = obj.geometry.getAttribute("position");
-      const span = 5.6;
-      for (let i = 0; i < seed.length; i += 1) {
-        const speed = (0.62 + (i % 6) * 0.09) * geyser;
-        const y = ((seed[i] * span + time * speed) % span) - span * 0.5;
-        const a = ang[i] + time * (0.14 + (i % 4) * 0.035);
-        const wobble = rad[i] * (1 + erupt * 0.75) + Math.sin(time * 0.9 + seed[i] * 6.0) * 0.1;
-        attr.setXYZ(i, Math.cos(a) * wobble, y, zz[i]);
-      }
-      attr.needsUpdate = true;
-      obj.material.size = 0.12 * (susOn && age < 1.15 ? 1.35 : 1) * (1 + motionFx.surge * 0.28);
-      obj.material.opacity = susOn ? Math.min(1, 0.92 + motionFx.surge * 0.08) : 0;
-    }
-  });
+  if (susOn) updateSusanooV15(time, step, age);
   if (powers.rim) {
-    const rimIn = susOn ? (age < 0.2 ? age / 0.2 : 1) : 0;
+    const lightIn = susOn ? smoothstep(0.05, 0.48, age) : 0;
+    const lockPulse = susOn ? 1 + 0.2 * Math.exp(-Math.max(0, age - 2.02) * 3.4) : 1;
+    const flick = 0.88 + 0.12 * Math.sin(time * 6.2);
     const k = uTsukuyomi.value;
-    powers.rim.intensity = rimIn * 2.1;
-    powers.rimB.intensity = rimIn * 1.45;
-    powers.dir.intensity = rimIn * 0.28;
-    powers.rim.position.set(-1.55, 0.35, 0.85);
-    powers.rimB.position.set(1.55, 0.15, 0.35);
-    powers.dir.position.set(0.2, 0.7, -3.1);
+    powers.rim.color.set("#7c3aed");
+    powers.rimB.color.set("#4c1d95");
+    powers.dir.color.set("#4c1d95");
+    powers.rim.intensity = lightIn * 6.5 * flick * lockPulse;
+    powers.rimB.intensity = lightIn * 4.2 * (1.04 - 0.06 * Math.sin(time * 5.1));
+    powers.dir.intensity = lightIn * 0.42;
     if (susOn) {
+      powers.rim.position.set(-1.05 + Math.sin(time * 1.35) * 0.16, 0.46, 2.2);
+      powers.rimB.position.set(1.22, -0.32 + Math.sin(time * 1.1) * 0.1, 1.95);
+      powers.dir.position.set(0.12, 1.55, -2.4);
+      if (powers.well) {
+        powers.well.color.set("#7c3aed");
+        powers.well.position.set(0.04, -1.18, 2.1);
+        powers.well.intensity = lightIn * 5.2 * (0.92 + 0.08 * Math.sin(time * 8.0));
+      }
       keyLight.color.copy(_keyBase);
-      keyLight.intensity = 2.2;
+      keyLight.intensity = 2.85;
       rimLight.color.copy(_susSheen);
-      rimLight.intensity = 0.62;
+      rimLight.intensity = 0.72 * Math.max(lightIn, 0.45);
       fillLight.color.copy(_fillBase);
-      fillLight.intensity = 0.34;
+      fillLight.intensity = 0.48;
       tsukuBounce.intensity = 0;
     } else if (k > 0.001) {
+      if (powers.well) powers.well.intensity = 0;
       keyLight.color.copy(_keyBase).lerp(_tsukuKey, k * 0.35);
       keyLight.intensity = THREE4.MathUtils.lerp(2.6, 1.2, k);
       rimLight.color.copy(_rimBase).lerp(_tsukuRimCol, k);
@@ -3272,6 +4464,7 @@ function syncPowers(time, dt) {
       fillLight.intensity = THREE4.MathUtils.lerp(0.55, 0.1, k);
       tsukuBounce.intensity = 2.2 * k;
     } else {
+      if (powers.well) powers.well.intensity = 0;
       keyLight.color.copy(_keyBase);
       keyLight.intensity = 2.6;
       rimLight.color.copy(_rimBase);
@@ -3281,13 +4474,15 @@ function syncPowers(time, dt) {
       tsukuBounce.intensity = 0;
     }
   }
-  if (susOn) {
-    if (age < 0.2) fx.shake = 0;
-    else if (age < 1.12) {
-      const attack = Math.min(1, (age - 0.2) / 0.07);
-      const decay = Math.exp(-(age - 0.2) * 2.15);
-      fx.shake = 0.5 * attack * decay;
-    } else fx.shake = 0.011;
+  if (susOn && !reduceMotion) {
+    const dist = Math.max(1, camera.position.distanceTo(controls.target));
+    if (age < 0.62) {
+      const attack = Math.min(1, age / 0.045);
+      const decay = Math.exp(-age * 6.5);
+      fx.shake = dist * 0.012 * attack * decay;
+    } else if (age > 1.96 && age < 2.62) {
+      fx.shake = dist * 0.0048 * Math.exp(-(age - 1.96) * 7.2);
+    } else fx.shake = 0;
   } else fx.shake = 0;
   powers.flock.visible = tsukuOn || uTsukuyomi.value > 0.08;
   if (backdrop.material.uniforms.uRings) backdrop.material.uniforms.uRings.value = susOn ? 0 : 1;
@@ -3325,9 +4520,10 @@ function syncPowers(time, dt) {
     const s = lane.scale * (0.92 + 0.08 * Math.sin(time * 0.5 + phase));
     mesh.scale.set(dir * s, s, 1);
   });
+  if (kamuiVortex) updateKamuiVortex(time, kamuiOn ? age : 0, kamuiOn);
   if (swirlPass) {
-    swirlPass.enabled = kamuiOn;
-    swirlPass.uniforms.uStrength.value = kamuiOn ? 1 : 0;
+    swirlPass.enabled = false;
+    swirlPass.uniforms.uStrength.value = 0;
     swirlPass.uniforms.uTime.value = time;
     if (swirlPass.uniforms.uKamuiTime) swirlPass.uniforms.uKamuiTime.value = kamuiOn ? age : 0;
     swirlPass.uniforms.uAspect.value = Math.max(camera.aspect, 0.2);
@@ -3710,6 +4906,7 @@ var bloomComposer;
 var finalComposer;
 var mixPass;
 var swirlPass = null;
+var renderKamuiEyeMask = function () {};
 var gradePass = null;
 var swirlCenter = new THREE4.Vector3();
 var usePost = true;
@@ -3755,6 +4952,7 @@ try {
   swirlPass = new ShaderPass(new THREE4.ShaderMaterial({
     uniforms: {
       tDiffuse: { value: null },
+      uEye: { value: null },
       uCenter: { value: new THREE4.Vector2(0.5, 0.5) },
       uTime: { value: 0 },
       uKamuiTime: { value: 0 },
@@ -3765,6 +4963,7 @@ try {
     fragmentShader: `
       precision highp float;
       uniform sampler2D tDiffuse;
+      uniform sampler2D uEye;
       uniform vec2 uCenter;
       uniform float uTime;
       uniform float uKamuiTime;
@@ -3779,54 +4978,108 @@ try {
       }
       float fbm(vec2 p){ float v=0.0; float a=0.5; for(int i=0;i<4;i++){ v+=a*noise(p); p=p*2.03+vec2(1.7,9.2); a*=0.5;} return v; }
       void main() {
+        vec3 src = texture2D(tDiffuse, vUv).rgb;
+        float eyeM = texture2D(uEye, vUv).r;
+        eyeM = max(eyeM, texture2D(uEye, vUv + vec2(0.01, 0.0)).r);
+        eyeM = max(eyeM, texture2D(uEye, vUv - vec2(0.01, 0.0)).r);
+        eyeM = max(eyeM, texture2D(uEye, vUv + vec2(0.0, 0.012)).r);
+        eyeM = max(eyeM, texture2D(uEye, vUv - vec2(0.0, 0.012)).r);
+        eyeM = max(eyeM, texture2D(uEye, vUv + vec2(0.008, 0.008)).r);
+        eyeM = max(eyeM, texture2D(uEye, vUv - vec2(0.008, 0.008)).r);
+        float protect = smoothstep(0.35, 0.7, eyeM);
         float t = uKamuiTime;
-        float beat1 = smoothstep(0.0, 0.05, t) * (1.0 - smoothstep(0.28, 0.46, t));
-        float ramp = smoothstep(0.4, 1.25, t);
-        float power = clamp(ramp, 0.0, 1.0) * uStrength;
+        float glassBeat = smoothstep(0.0, 0.07, t) * (1.0 - smoothstep(0.38, 0.58, t));
+        float power = smoothstep(0.3, 1.05, t) * uStrength;
         vec2 d = vUv - uCenter;
         d.x *= uAspect;
-        float r = length(d);
-        vec2 radDir = d / max(r, 0.0008);
-        float ringR = clamp(t / 0.42, 0.0, 1.0) * 0.7;
-        float ripple = sin((r - ringR) * 58.0) * exp(-abs(r - ringR) * 22.0) * beat1;
-        float twist = power * 5.4 * exp(-r * 1.25);
+        float rad = max(length(d), 0.0008);
+        vec2 dir = d / rad;
+        float ringR = clamp(t / 0.5, 0.0, 1.0) * 1.2;
+        float band = exp(-pow((rad - ringR) * 2.6, 2.0)) * glassBeat;
+        float twist = power * (2.55 * log(max(rad, 0.02)) - uTime * 1.15);
         float c = cos(twist);
         float s = sin(twist);
         vec2 spun = vec2(c * d.x - s * d.y, s * d.x + c * d.y);
-        float pull = power * 0.26 * exp(-r * 1.05);
-        spun *= (1.0 - pull);
-        spun += radDir * ripple * 0.02;
-        float chroma = power * 0.0045 * smoothstep(0.03, 0.3, r) * exp(-r * 0.8);
-        vec2 cdir = spun / max(length(spun), 0.0008);
-        vec2 spunR = spun + cdir * chroma;
-        vec2 spunB = spun - cdir * chroma;
+        float pull = power * 0.48 * smoothstep(0.0, 0.2, rad);
+        spun *= 1.0 - pull * exp(-rad * 0.28);
+        spun += dir * band * 0.055;
         spun.x /= uAspect;
-        spunR.x /= uAspect;
-        spunB.x /= uAspect;
-        vec2 uv = clamp(uCenter + spun, 0.001, 0.999);
-        vec2 uvR = clamp(uCenter + spunR, 0.001, 0.999);
-        vec2 uvB = clamp(uCenter + spunB, 0.001, 0.999);
-        vec3 col = vec3(texture2D(tDiffuse, uvR).r, texture2D(tDiffuse, uv).g, texture2D(tDiffuse, uvB).b);
-        float spin = t * 0.35;
-        float cs = cos(spin);
-        float ss = sin(spin);
-        vec2 smoked = vec2(cs * d.x - ss * d.y, ss * d.x + cs * d.y);
-        float n = fbm(smoked * 1.7 + vec2(t * 0.07, -t * 0.1));
-        float wisps = smoothstep(0.36, 0.7, n);
-        vec3 mist = mix(vec3(0.16, 0.28, 0.32), vec3(0.42, 0.62, 0.68), wisps);
-        float sceneLum = dot(col, vec3(0.299, 0.587, 0.114));
-        float cover = power * (0.58 + 0.28 * wisps) * (1.0 - smoothstep(0.02, 0.42, sceneLum));
-        col = mix(col, mist, clamp(cover, 0.0, 0.8));
-        vec3 src = texture2D(tDiffuse, vUv).rgb;
-        col = mix(col, src, smoothstep(0.03, 0.0, r));
-        float glassy = beat1 * exp(-abs(r - ringR) * 16.0);
-        col += vec3(0.58, 0.76, 0.84) * glassy * 0.26;
+        vec2 uv = uCenter + spun;
+        vec2 uvR = uv + dir * power * 0.0035;
+        vec2 uvB = uv - dir * power * 0.0035;
+        vec3 col = vec3(
+          texture2D(tDiffuse, clamp(uvR, 0.0, 1.0)).r,
+          texture2D(tDiffuse, clamp(uv, 0.0, 1.0)).g,
+          texture2D(tDiffuse, clamp(uvB, 0.0, 1.0)).b
+        );
+        float ang = atan(spun.y, spun.x);
+        float lg = log(max(length(spun), 0.02));
+        float streak = fbm(vec2(ang * 1.35 - uTime * 0.22, lg * 3.1 - uTime * 0.4));
+        vec3 air = mix(vec3(0.016, 0.027, 0.039), vec3(0.047, 0.094, 0.118), smoothstep(0.38, 0.86, streak));
+        float lum = dot(col, vec3(0.299, 0.587, 0.114));
+        float dusk = (1.0 - smoothstep(0.012, 0.26, lum)) * power;
+        col = mix(col, air, dusk * 0.82);
+        col += vec3(0.18, 0.30, 0.34) * band * 0.28;
+        col = mix(col, src, protect);
         gl_FragColor = vec4(col, 1.0);
       }
     `
   }), "tDiffuse");
   swirlPass.enabled = false;
   finalComposer.addPass(swirlPass);
+  var kamuiEyeTarget = new THREE4.WebGLRenderTarget(Math.max(1, window.innerWidth), Math.max(1, window.innerHeight), {
+    depthBuffer: true,
+    stencilBuffer: false
+  });
+  kamuiEyeTarget.texture.generateMipmaps = false;
+  kamuiEyeTarget.texture.minFilter = THREE4.LinearFilter;
+  kamuiEyeTarget.texture.magFilter = THREE4.LinearFilter;
+  var kamuiMaskMat = new THREE4.MeshBasicMaterial({
+    color: 0xffffff,
+    toneMapped: false,
+    depthTest: true,
+    depthWrite: true,
+    side: THREE4.DoubleSide
+  });
+  var _kamuiClear = new THREE4.Color();
+  swirlPass.uniforms.uEye.value = kamuiEyeTarget.texture;
+  renderKamuiEyeMask = function () {
+    const pr = renderer.getPixelRatio();
+    const w = Math.max(1, Math.floor(renderer.domElement.width || window.innerWidth * pr));
+    const h = Math.max(1, Math.floor(renderer.domElement.height || window.innerHeight * pr));
+    if (kamuiEyeTarget.width !== w || kamuiEyeTarget.height !== h) kamuiEyeTarget.setSize(w, h);
+    const hidden = [];
+    scene.children.forEach((child) => {
+      if (child !== eye.gaze && child.visible) {
+        hidden.push(child);
+        child.visible = false;
+      }
+    });
+    const savedMats = [];
+    eye.gaze.traverse((obj) => {
+      if (!obj.isMesh) return;
+      savedMats.push([obj, obj.material, obj.frustumCulled, obj.visible]);
+      obj.material = kamuiMaskMat;
+      obj.frustumCulled = false;
+      obj.visible = true;
+    });
+    renderer.getClearColor(_kamuiClear);
+    const prevAlpha = renderer.getClearAlpha();
+    const prevTarget = renderer.getRenderTarget();
+    renderer.setRenderTarget(kamuiEyeTarget);
+    renderer.setClearColor(0x000000, 1);
+    renderer.clear(true, true, true);
+    renderer.render(scene, camera);
+    renderer.setRenderTarget(prevTarget);
+    renderer.setClearColor(_kamuiClear, prevAlpha);
+    savedMats.forEach(([obj, material, culled, visible]) => {
+      obj.material = material;
+      obj.frustumCulled = culled;
+      obj.visible = visible;
+    });
+    hidden.forEach((child) => { child.visible = true; });
+    swirlPass.uniforms.uEye.value = kamuiEyeTarget.texture;
+  }
   finalComposer.addPass(new OutputPass());
 } catch (err) {
   console.warn(err);
@@ -3912,6 +5165,7 @@ function readPreviewFace() {
 }
 var seqCam = { dir: null, base: 0 };
 function applySequenceCamera(time) {
+  if (seq.power === "susanoo" && seq.morph > 0.65) return;
   const hold = params.has("phase") || seq.push > 0.001 || seq.shake > 0.0004;
   if (!hold) {
     if (seqCam.dir) {
@@ -4198,6 +5452,10 @@ function bindUi() {
       const dx = event.clientX - pointerDown.x;
       const dy = event.clientY - pointerDown.y;
       if (dx * dx + dy * dy > 25) pointerDragged = true;
+      if (state.webcam) {
+        susDrag.x = THREE4.MathUtils.clamp(dx / Math.max(window.innerWidth, 1) * 1.15, -0.55, 0.55);
+        susDrag.y = THREE4.MathUtils.clamp(-dy / Math.max(window.innerHeight, 1) * 0.85, -0.42, 0.42);
+      }
     }
     if (event.target !== canvas) {
       if (hoveredPart) {
@@ -4349,6 +5607,8 @@ function updateEye(time, dt) {
   patternAngle += (baseRate + spinBoost) * dt;
   eye.materials.iris.uniforms.uPattern.value = patternAngle;
   applySequenceCamera(time);
+  if (seq.power === "susanoo" && seq.morph > 0.65) poseSusanooCamera(fx.age, dt);
+  else releaseSusanooFrame();
   applyPowerShake(time);
   if (backdrop.material.uniforms.uTime) backdrop.material.uniforms.uTime.value = time;
   const emberAmt = state.embers * (1 - Math.max(uTsukuyomi.value, powers.susanoo.visible ? 0.92 : 0));
@@ -4427,9 +5687,12 @@ function renderFrame() {
     powers.flock.visible = false;
   }
   try {
+    const kamuiLive = Boolean(swirlPass && swirlPass.enabled);
+    if (kamuiLive) eye.gaze.visible = false;
     scene.traverse(darken);
     bloomComposer.render();
     restore();
+    if (kamuiLive) eye.gaze.visible = true;
     if (fireOn) {
       flames.visible = true;
       if (hug) hug.visible = true;
@@ -4442,9 +5705,27 @@ function renderFrame() {
     }
     const bloomTex = bloomPass.renderTargetsHorizontal?.[0]?.texture;
     if (bloomTex) mixPass.uniforms.bloomTexture.value = bloomTex;
+    if (kamuiLive) eye.gaze.visible = false;
     finalComposer.render();
+    if (kamuiLive) {
+      eye.gaze.visible = true;
+      const hidden = [];
+      scene.children.forEach((child) => {
+        if (child !== eye.gaze && !child.isLight && child.visible) {
+          hidden.push(child);
+          child.visible = false;
+        }
+      });
+      const prevAuto = renderer.autoClear;
+      renderer.autoClear = false;
+      renderer.clearDepth();
+      renderer.render(scene, camera);
+      renderer.autoClear = prevAuto;
+      hidden.forEach((child) => { child.visible = true; });
+    }
   } catch (err) {
     console.warn(err);
+    eye.gaze.visible = true;
     restore();
     if (fireOn) {
       flames.visible = true;
