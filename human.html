@@ -1,0 +1,864 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="dark" />
+  <meta name="theme-color" content="#05060a" />
+  <title>Human — Studio Figure</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='11' r='4.2' fill='none' stroke='%23d7e6f5' stroke-width='1.3'/%3E%3Cpath d='M8 26c1.4-6 4.2-8.4 8-8.4S22.6 20 24 26' fill='none' stroke='%23d7e6f5' stroke-width='1.3'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      color-scheme: dark;
+      --text: rgba(236, 242, 248, 0.94);
+      --muted: rgba(196, 210, 224, 0.62);
+      --line: rgba(186, 210, 230, 0.18);
+      --panel: rgba(8, 10, 16, 0.62);
+      --ice: #d7e8f6;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      height: 100%;
+      overflow: hidden;
+      background: #05060a;
+      color: var(--text);
+      font-family: "Outfit", "Avenir Next", "Segoe UI", sans-serif;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    canvas#view {
+      position: fixed;
+      inset: 0;
+      display: block;
+      width: 100%;
+      height: 100dvh;
+      z-index: 1;
+      cursor: grab;
+      touch-action: none;
+    }
+    canvas#view:active { cursor: grabbing; }
+    .vignette {
+      position: fixed;
+      inset: 0;
+      z-index: 2;
+      pointer-events: none;
+      background:
+        radial-gradient(ellipse at 50% 42%, transparent 42%, rgba(0, 0, 0, 0.46) 100%),
+        linear-gradient(180deg, rgba(5, 6, 10, 0.18), transparent 18%, transparent 78%, rgba(5, 6, 10, 0.42));
+    }
+    .topbar {
+      position: fixed;
+      top: calc(18px + env(safe-area-inset-top, 0px));
+      left: calc(18px + env(safe-area-inset-left, 0px));
+      right: calc(18px + env(safe-area-inset-right, 0px));
+      z-index: 5;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      pointer-events: none;
+    }
+    .brand-mark {
+      font-size: 15px;
+      font-weight: 500;
+      letter-spacing: 0.22em;
+      text-transform: uppercase;
+    }
+    .brand-sub {
+      margin-top: 4px;
+      font-size: 10px;
+      letter-spacing: 0.24em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+    .hud {
+      position: fixed;
+      left: 50%;
+      bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+      transform: translateX(-50%);
+      z-index: 5;
+      width: min(420px, calc(100vw - 20px));
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      pointer-events: none;
+    }
+    .group {
+      pointer-events: auto;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      padding: 6px;
+      border-radius: 16px;
+      border: 1px solid var(--line);
+      background: var(--panel);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+    }
+    .group button {
+      appearance: none;
+      border: 0;
+      min-height: 36px;
+      border-radius: 12px;
+      background: transparent;
+      color: var(--muted);
+      font: 500 11px/1 "Outfit", sans-serif;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      cursor: pointer;
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .group button[aria-pressed="true"] {
+      background: rgba(215, 232, 246, 0.12);
+      color: var(--ice);
+      box-shadow: inset 0 0 0 1px rgba(215, 232, 246, 0.16);
+    }
+    .hint {
+      margin: 0;
+      text-align: center;
+      color: rgba(196, 210, 224, 0.48);
+      font-size: 11px;
+      letter-spacing: 0.08em;
+    }
+    .boot {
+      position: fixed;
+      inset: 0;
+      z-index: 8;
+      display: grid;
+      place-items: center;
+      background: radial-gradient(ellipse at 50% 40%, #10141c 0%, #05060a 70%);
+      transition: opacity 0.55s ease, visibility 0.55s ease;
+    }
+    .boot.is-done {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+    .boot-mark {
+      font-size: 18px;
+      letter-spacing: 0.28em;
+      text-transform: uppercase;
+      text-align: center;
+    }
+    .boot-sub {
+      margin-top: 10px;
+      text-align: center;
+      color: var(--muted);
+      font-size: 12px;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+    }
+    .boot-bar {
+      width: 148px;
+      height: 2px;
+      margin: 18px auto 0;
+      border-radius: 99px;
+      background: rgba(215, 232, 246, 0.12);
+      overflow: hidden;
+    }
+    .boot-bar > i {
+      display: block;
+      height: 100%;
+      width: 8%;
+      background: linear-gradient(90deg, #9eb6cc, #f0e2c4);
+      transition: width 0.2s ease;
+    }
+    body.hide-ui .topbar,
+    body.hide-ui .hud,
+    body.hide-ui .hint { display: none; }
+    @media (min-width: 900px) {
+      .hud {
+        left: auto;
+        right: calc(22px + env(safe-area-inset-right, 0px));
+        bottom: calc(22px + env(safe-area-inset-bottom, 0px));
+        transform: none;
+        width: 280px;
+      }
+      .hint { text-align: right; }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="view"></canvas>
+  <div class="vignette"></div>
+  <header class="topbar">
+    <div>
+      <div class="brand-mark">Human</div>
+      <div class="brand-sub">Studio figure</div>
+    </div>
+  </header>
+  <div class="hud">
+    <div class="group" role="group" aria-label="Camera">
+      <button type="button" data-cam="full" aria-pressed="true">Full Body</button>
+      <button type="button" data-cam="face" aria-pressed="false">Face &amp; Eyes</button>
+    </div>
+    <div class="group" role="group" aria-label="Eyes">
+      <button type="button" data-eyes="realistic" aria-pressed="true">Realistic</button>
+      <button type="button" data-eyes="light" aria-pressed="false">Pure Light</button>
+    </div>
+    <div class="group" role="group" aria-label="Surface">
+      <button type="button" data-surface="textured" aria-pressed="true">Textured</button>
+      <button type="button" data-surface="obsidian" aria-pressed="false">Obsidian</button>
+    </div>
+    <p class="hint">Drag to orbit · Pinch to zoom</p>
+  </div>
+  <div class="boot" id="boot">
+    <div>
+      <div class="boot-mark">Human</div>
+      <div class="boot-sub" id="boot-sub">The figure appears</div>
+      <div class="boot-bar"><i id="boot-fill"></i></div>
+    </div>
+  </div>
+
+  <script>
+    window.addEventListener("error", function (event) {
+      var el = document.getElementById("boot-sub");
+      if (!el) return;
+      var message = String(event && event.message || "");
+      if (/three|import|module|webgl|failed to fetch|meshopt/i.test(message)) {
+        el.textContent = "Could not load. A network connection is needed for Three.js.";
+      }
+    });
+  </script>
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+    }
+  }
+  </script>
+  <script type="module">
+    import * as THREE from "three";
+    import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+    import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+    import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
+    import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+    import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+    import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+    import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+    import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+
+    const params = new URLSearchParams(location.search);
+    if (params.get("ui") === "0") document.body.classList.add("hide-ui");
+
+    const canvas = document.getElementById("view");
+    const boot = document.getElementById("boot");
+    const bootSub = document.getElementById("boot-sub");
+    const bootFill = document.getElementById("boot-fill");
+
+    const renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: true,
+      alpha: false,
+      powerPreference: "high-performance",
+    });
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 0.98;
+    renderer.shadowMap.enabled = false;
+
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.Fog(0x070910, 6.5, 14);
+
+    const camera = new THREE.PerspectiveCamera(32, 1, 0.05, 40);
+    const controls = new OrbitControls(camera, canvas);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.055;
+    controls.enablePan = false;
+    controls.minDistance = 0.28;
+    controls.maxDistance = 6.2;
+    controls.minPolarAngle = 0.18;
+    controls.maxPolarAngle = Math.PI * 0.49;
+    controls.rotateSpeed = 0.72;
+    controls.zoomSpeed = 0.85;
+    controls.target.set(0, 0.98, 0);
+
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+
+    // Measured on assets/human-3d.glb after the file's node transform.
+    // Left/right pupil centers come from the painted irises, then seated in the sockets.
+    const EYE_L = new THREE.Vector3(-0.05318, 0.82496, 0.08542);
+    const EYE_R = new THREE.Vector3(0.02564, 0.82892, 0.08854);
+    const EYE_RADIUS = 0.01385;
+
+    const state = {
+      cam: params.get("shot") === "face" ? "face" : "full",
+      eyes: params.get("eyes") === "light" ? "light" : "realistic",
+      surface: params.get("surface") === "obsidian" ? "obsidian" : "textured",
+    };
+
+    const figure = new THREE.Group();
+    scene.add(figure);
+
+    let bodyMeshes = [];
+    let texturedMats = [];
+    let obsidianMat = null;
+    let eyeRig = null;
+    let floorY = 0;
+    let bodyHeight = 1.965;
+    let faceTarget = new THREE.Vector3(0, 1.83, 0.06);
+    let fullTarget = new THREE.Vector3(0, 0.98, 0);
+    let glide = null;
+    let usePost = true;
+    let composer = null;
+    let bloomPass = null;
+    let keyLight = null;
+    let rimLight = null;
+    let fillLight = null;
+
+    function makeBackdrop() {
+      const geo = new THREE.SphereGeometry(18, 32, 20);
+      const mat = new THREE.ShaderMaterial({
+        side: THREE.BackSide,
+        depthWrite: false,
+        uniforms: {
+          uTop: { value: new THREE.Color("#0d1018") },
+          uBot: { value: new THREE.Color("#05060a") },
+        },
+        vertexShader: `
+          varying vec3 vPos;
+          void main() {
+            vPos = position;
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: `
+          uniform vec3 uTop;
+          uniform vec3 uBot;
+          varying vec3 vPos;
+          void main() {
+            float h = clamp(vPos.y / 18.0 * 0.5 + 0.48, 0.0, 1.0);
+            vec3 col = mix(uBot, uTop, smoothstep(0.02, 0.98, h));
+            float glow = smoothstep(0.55, 0.0, length(vPos.xz) / 18.0) * 0.08;
+            col += vec3(0.04, 0.05, 0.07) * glow;
+            gl_FragColor = vec4(col, 1.0);
+          }
+        `,
+      });
+      mat.toneMapped = true;
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.frustumCulled = false;
+      scene.add(mesh);
+    }
+
+    function makeFloor() {
+      const geo = new THREE.CircleGeometry(3.8, 80);
+      const mat = new THREE.ShaderMaterial({
+        uniforms: {
+          uInner: { value: new THREE.Color("#1a2030") },
+          uOuter: { value: new THREE.Color("#0c1018") },
+        },
+        vertexShader: `
+          varying vec3 vWorld;
+          void main() {
+            vec4 world = modelMatrix * vec4(position, 1.0);
+            vWorld = world.xyz;
+            gl_Position = projectionMatrix * viewMatrix * world;
+          }
+        `,
+        fragmentShader: `
+          uniform vec3 uInner;
+          uniform vec3 uOuter;
+          varying vec3 vWorld;
+          void main() {
+            float r = length(vWorld.xz);
+            float t = smoothstep(0.15, 3.4, r);
+            vec3 col = mix(uInner, uOuter, t);
+            float ring = smoothstep(0.55, 0.18, abs(r - 0.62)) * 0.08;
+            col += vec3(0.22, 0.28, 0.36) * ring;
+            gl_FragColor = vec4(col, 1.0);
+          }
+        `,
+      });
+      mat.toneMapped = true;
+      const floor = new THREE.Mesh(geo, mat);
+      floor.rotation.x = -Math.PI / 2;
+      floor.position.y = 0;
+      scene.add(floor);
+
+      const shadow = new THREE.Mesh(
+        new THREE.CircleGeometry(0.42, 48),
+        new THREE.MeshBasicMaterial({
+          color: 0x000000,
+          transparent: true,
+          opacity: 0.38,
+          depthWrite: false,
+        })
+      );
+      shadow.rotation.x = -Math.PI / 2;
+      shadow.position.y = 0.002;
+      scene.add(shadow);
+    }
+
+    function makeLights() {
+      const hemi = new THREE.HemisphereLight(0xc9d7ea, 0x1a120c, 0.42);
+      scene.add(hemi);
+
+      keyLight = new THREE.DirectionalLight(0xffe2c4, 1.85);
+      keyLight.position.set(1.35, 2.6, 2.4);
+      scene.add(keyLight);
+
+      fillLight = new THREE.DirectionalLight(0x9eb4cc, 0.55);
+      fillLight.position.set(-2.1, 1.4, 1.2);
+      scene.add(fillLight);
+
+      rimLight = new THREE.DirectionalLight(0xb9d4ff, 1.85);
+      rimLight.position.set(-0.4, 2.2, -2.6);
+      scene.add(rimLight);
+
+      const eyeKey = new THREE.PointLight(0xfff1dc, 0.55, 1.4, 2);
+      eyeKey.position.set(0.12, 1.95, 0.42);
+      scene.add(eyeKey);
+    }
+
+    function irisTexture() {
+      const size = 256;
+      const c = document.createElement("canvas");
+      c.width = c.height = size;
+      const g = c.getContext("2d");
+      const cx = size / 2;
+      const img = g.createImageData(size, size);
+      for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+          const dx = (x - cx) / cx;
+          const dy = (y - cx) / cx;
+          const r = Math.hypot(dx, dy);
+          const a = Math.atan2(dy, dx);
+          const i = (y * size + x) * 4;
+          if (r > 1) {
+            img.data[i + 3] = 0;
+            continue;
+          }
+          const fiber = 0.5 + 0.5 * Math.sin(a * 28.0 + r * 18.0) * Math.sin(a * 9.0 - r * 11.0);
+          const ring = 0.55 + 0.45 * Math.sin(r * 42.0);
+          let cr, cg, cb;
+          if (r < 0.28) {
+            cr = 8; cg = 7; cb = 6;
+          } else {
+            const t = (r - 0.28) / 0.72;
+            cr = 62 + fiber * 48 + (1 - t) * 18;
+            cg = 38 + fiber * 28 + ring * 8;
+            cb = 22 + fiber * 12;
+            if (r > 0.86) {
+              const k = (r - 0.86) / 0.14;
+              cr *= 1 - k * 0.72;
+              cg *= 1 - k * 0.72;
+              cb *= 1 - k * 0.72;
+            }
+          }
+          img.data[i] = cr;
+          img.data[i + 1] = cg;
+          img.data[i + 2] = cb;
+          img.data[i + 3] = 255;
+        }
+      }
+      g.putImageData(img, 0, 0);
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = 4;
+      return tex;
+    }
+
+    function makeEyeball(side) {
+      const group = new THREE.Group();
+      group.name = side === "L" ? "eye-left" : "eye-right";
+
+      const sclera = new THREE.Mesh(
+        new THREE.SphereGeometry(EYE_RADIUS, 48, 32),
+        new THREE.MeshPhysicalMaterial({
+          color: 0xe7e0d6,
+          roughness: 0.32,
+          metalness: 0.0,
+          clearcoat: 0.45,
+          clearcoatRoughness: 0.18,
+          sheen: 0.2,
+          sheenColor: new THREE.Color(0xfff6ea),
+        })
+      );
+      group.add(sclera);
+
+      const iris = new THREE.Mesh(
+        new THREE.CircleGeometry(EYE_RADIUS * 0.50, 48),
+        new THREE.MeshPhysicalMaterial({
+          map: irisTexture(),
+          roughness: 0.22,
+          metalness: 0.04,
+          clearcoat: 0.7,
+          clearcoatRoughness: 0.08,
+        })
+      );
+      iris.position.z = EYE_RADIUS * 0.992;
+      group.add(iris);
+
+      const pupil = new THREE.Mesh(
+        new THREE.CircleGeometry(EYE_RADIUS * 0.20, 32),
+        new THREE.MeshBasicMaterial({ color: 0x050403 })
+      );
+      pupil.position.z = EYE_RADIUS * 1.002;
+      group.add(pupil);
+
+      const cornea = new THREE.Mesh(
+        new THREE.SphereGeometry(EYE_RADIUS * 1.028, 48, 32),
+        new THREE.MeshPhysicalMaterial({
+          color: 0xffffff,
+          roughness: 0.04,
+          metalness: 0.0,
+          transparent: true,
+          opacity: 0.16,
+          clearcoat: 1,
+          clearcoatRoughness: 0.02,
+          envMapIntensity: 1.6,
+          depthWrite: false,
+        })
+      );
+      group.add(cornea);
+
+      const catchlight = new THREE.Mesh(
+        new THREE.SphereGeometry(EYE_RADIUS * 0.07, 12, 10),
+        new THREE.MeshBasicMaterial({ color: 0xfff8ee })
+      );
+      catchlight.position.set(EYE_RADIUS * 0.20, EYE_RADIUS * 0.24, EYE_RADIUS * 1.01);
+      group.add(catchlight);
+
+      const glow = new THREE.Mesh(
+        new THREE.SphereGeometry(EYE_RADIUS * 0.98, 40, 28),
+        new THREE.MeshStandardMaterial({
+          color: 0xfff6dc,
+          emissive: 0xffe7b4,
+          emissiveIntensity: 2.15,
+          roughness: 0.28,
+          metalness: 0.0,
+        })
+      );
+      glow.visible = false;
+      group.add(glow);
+
+      const halo = new THREE.Mesh(
+        new THREE.SphereGeometry(EYE_RADIUS * 1.28, 24, 16),
+        new THREE.MeshBasicMaterial({
+          color: 0xffe7b0,
+          transparent: true,
+          opacity: 0.18,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        })
+      );
+      halo.visible = false;
+      group.add(halo);
+
+      group.userData = { sclera, iris, pupil, cornea, catchlight, glow, halo };
+      return group;
+    }
+
+    function placeEyes(parent) {
+      eyeRig = new THREE.Group();
+      const left = makeEyeball("L");
+      const right = makeEyeball("R");
+
+      // Seat each globe in the socket. The face mesh is a closed shell, so the
+      // corneal cap sits just proud of the painted iris while the lids clip the rim.
+      const cap = -0.00025;
+      left.position.set(EYE_L.x, EYE_L.y - 0.0016, EYE_L.z + cap - EYE_RADIUS);
+      right.position.set(EYE_R.x, EYE_R.y - 0.0016, EYE_R.z + cap - EYE_RADIUS);
+      eyeRig.add(left, right);
+      parent.add(eyeRig);
+      applyEyeMode();
+    }
+
+    function applyEyeMode() {
+      if (!eyeRig) return;
+      const light = state.eyes === "light";
+      eyeRig.children.forEach((eye) => {
+        const u = eye.userData;
+        u.sclera.visible = !light;
+        u.iris.visible = !light;
+        u.pupil.visible = !light;
+        u.cornea.visible = !light;
+        u.catchlight.visible = !light;
+        u.glow.visible = light;
+        u.halo.visible = light;
+      });
+      if (bloomPass) {
+        bloomPass.strength = light ? 0.26 : 0.05;
+        bloomPass.threshold = light ? 0.82 : 0.94;
+        bloomPass.radius = light ? 0.42 : 0.2;
+      }
+    }
+
+    function makeObsidianMaterial() {
+      const mat = new THREE.ShaderMaterial({
+        uniforms: {
+          uColor: { value: new THREE.Color("#05060c") },
+          uRim: { value: new THREE.Color("#c5dcff") },
+          uKeyDir: { value: new THREE.Vector3(0.42, 0.78, 0.46).normalize() },
+          uRimDir: { value: new THREE.Vector3(-0.15, 0.55, -0.82).normalize() },
+        },
+        vertexShader: `
+          varying vec3 vNormalW;
+          varying vec3 vViewW;
+          void main() {
+            vec4 world = modelMatrix * vec4(position, 1.0);
+            vNormalW = normalize(mat3(modelMatrix) * normal);
+            vViewW = cameraPosition - world.xyz;
+            gl_Position = projectionMatrix * viewMatrix * world;
+          }
+        `,
+        fragmentShader: `
+          uniform vec3 uColor;
+          uniform vec3 uRim;
+          uniform vec3 uKeyDir;
+          uniform vec3 uRimDir;
+          varying vec3 vNormalW;
+          varying vec3 vViewW;
+          void main() {
+            vec3 N = normalize(vNormalW);
+            vec3 V = normalize(vViewW);
+            float ndl = max(dot(N, uKeyDir), 0.0);
+            float rimLight = max(dot(N, uRimDir), 0.0);
+            float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.15);
+            float spec = pow(max(dot(reflect(-uKeyDir, N), V), 0.0), 64.0);
+            vec3 col = uColor * (0.22 + 0.62 * ndl);
+            col += vec3(0.55, 0.62, 0.74) * rimLight * 0.08;
+            col += vec3(0.85, 0.90, 1.0) * spec * 0.42;
+            col += uRim * fresnel * 0.95;
+            gl_FragColor = vec4(col, 1.0);
+          }
+        `,
+      });
+      mat.toneMapped = false;
+      return mat;
+    }
+
+    function applySurfaceMode() {
+      const obsidian = state.surface === "obsidian";
+      bodyMeshes.forEach((mesh, i) => {
+        mesh.material = obsidian ? obsidianMat : texturedMats[i];
+      });
+      if (keyLight && rimLight && fillLight) {
+        keyLight.intensity = obsidian ? 0.72 : 1.85;
+        fillLight.intensity = obsidian ? 0.22 : 0.55;
+        rimLight.intensity = obsidian ? 2.15 : 1.85;
+      }
+      renderer.toneMappingExposure = obsidian ? 0.86 : 0.98;
+    }
+
+    function shotFor(name) {
+      const aspect = camera.aspect || 1;
+      if (name === "face") {
+        const dist = aspect < 0.7 ? 0.58 : 0.50;
+        return {
+          pos: new THREE.Vector3(faceTarget.x, faceTarget.y + 0.012, faceTarget.z + dist),
+          target: faceTarget.clone(),
+        };
+      }
+      const mobile = aspect < 0.7;
+      const dist = mobile ? 4.05 : 3.42;
+      const target = fullTarget.clone();
+      if (mobile) target.y -= 0.10;
+      return {
+        pos: new THREE.Vector3(0.10, target.y + 0.06, dist),
+        target,
+      };
+    }
+
+    function applyShot(name, instant) {
+      const shot = shotFor(name);
+      if (instant) {
+        camera.position.copy(shot.pos);
+        controls.target.copy(shot.target);
+        controls.update();
+        glide = null;
+        return;
+      }
+      glide = {
+        t: 0,
+        dur: 0.85,
+        fromPos: camera.position.clone(),
+        toPos: shot.pos,
+        fromTarget: controls.target.clone(),
+        toTarget: shot.target,
+      };
+    }
+
+    function easeInOut(t) {
+      return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+    }
+
+    function syncButtons() {
+      document.querySelectorAll("[data-cam]").forEach((btn) => {
+        btn.setAttribute("aria-pressed", btn.dataset.cam === state.cam ? "true" : "false");
+      });
+      document.querySelectorAll("[data-eyes]").forEach((btn) => {
+        btn.setAttribute("aria-pressed", btn.dataset.eyes === state.eyes ? "true" : "false");
+      });
+      document.querySelectorAll("[data-surface]").forEach((btn) => {
+        btn.setAttribute("aria-pressed", btn.dataset.surface === state.surface ? "true" : "false");
+      });
+    }
+
+    function bindUi() {
+      document.querySelectorAll("[data-cam]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.cam = btn.dataset.cam;
+          applyShot(state.cam, false);
+          syncButtons();
+        });
+      });
+      document.querySelectorAll("[data-eyes]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.eyes = btn.dataset.eyes;
+          applyEyeMode();
+          syncButtons();
+        });
+      });
+      document.querySelectorAll("[data-surface]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.surface = btn.dataset.surface;
+          applySurfaceMode();
+          syncButtons();
+        });
+      });
+    }
+
+    function resize() {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      const mobile = Math.min(w, h) < 700;
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, mobile ? 1.6 : 2));
+      renderer.setSize(w, h, false);
+      camera.aspect = w / Math.max(h, 1);
+      camera.fov = camera.aspect < 0.7 ? 36 : 32;
+      camera.updateProjectionMatrix();
+      if (composer) composer.setSize(w, h);
+    }
+
+    function setupPost() {
+      try {
+        composer = new EffectComposer(renderer);
+        composer.addPass(new RenderPass(scene, camera));
+        bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.08, 0.25, 0.92);
+        composer.addPass(bloomPass);
+        composer.addPass(new OutputPass());
+        applyEyeMode();
+      } catch (err) {
+        console.warn(err);
+        usePost = false;
+        composer = null;
+      }
+    }
+
+    function renderFrame() {
+      if (!usePost || !composer) {
+        renderer.render(scene, camera);
+        return;
+      }
+      try {
+        composer.render();
+      } catch (err) {
+        console.warn(err);
+        usePost = false;
+        renderer.render(scene, camera);
+      }
+    }
+
+    async function loadFigure() {
+      if (MeshoptDecoder.useWorkers) {
+        try { MeshoptDecoder.useWorkers(2); } catch (_) {}
+      }
+      await MeshoptDecoder.ready;
+      const loader = new GLTFLoader();
+      loader.setMeshoptDecoder(MeshoptDecoder);
+      const gltf = await loader.loadAsync("assets/human-3d.glb", (ev) => {
+        if (!ev.total) return;
+        const p = Math.max(8, Math.min(96, (ev.loaded / ev.total) * 100));
+        bootFill.style.width = p + "%";
+      });
+
+      const root = gltf.scene;
+      texturedMats = [];
+      bodyMeshes = [];
+      root.traverse((obj) => {
+        if (!obj.isMesh) return;
+        obj.frustumCulled = true;
+        const src = obj.material;
+        const mat = new THREE.MeshPhysicalMaterial({
+          map: src.map || null,
+          color: 0xffffff,
+          roughness: 0.58,
+          metalness: 0.03,
+          clearcoat: 0.18,
+          clearcoatRoughness: 0.42,
+          envMapIntensity: 0.62,
+        });
+        if (mat.map) {
+          mat.map.colorSpace = THREE.SRGBColorSpace;
+          mat.map.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+        }
+        obj.material = mat;
+        bodyMeshes.push(obj);
+        texturedMats.push(mat);
+      });
+
+      figure.add(root);
+      placeEyes(root);
+
+      const box = new THREE.Box3().setFromObject(figure);
+      const lift = -box.min.y;
+      figure.position.y += lift;
+      floorY = 0;
+      bodyHeight = box.max.y - box.min.y;
+
+      const eyeMid = EYE_L.clone().add(EYE_R).multiplyScalar(0.5);
+      faceTarget.set(eyeMid.x, eyeMid.y + lift, eyeMid.z + 0.01);
+      fullTarget.set(eyeMid.x * 0.35, bodyHeight * 0.48, 0);
+
+      obsidianMat = makeObsidianMaterial();
+      applySurfaceMode();
+      applyShot(state.cam, true);
+    }
+
+    makeBackdrop();
+    makeFloor();
+    makeLights();
+    bindUi();
+    syncButtons();
+    setupPost();
+    resize();
+    window.addEventListener("resize", resize);
+    window.addEventListener("orientationchange", () => setTimeout(resize, 80));
+
+    const clock = new THREE.Clock();
+    function frame() {
+      requestAnimationFrame(frame);
+      const dt = Math.min(clock.getDelta(), 0.05);
+      if (glide) {
+        glide.t += dt;
+        const k = easeInOut(Math.min(1, glide.t / glide.dur));
+        camera.position.lerpVectors(glide.fromPos, glide.toPos, k);
+        controls.target.lerpVectors(glide.fromTarget, glide.toTarget, k);
+        if (glide.t >= glide.dur) glide = null;
+      }
+      controls.update();
+      renderFrame();
+    }
+
+    loadFigure()
+      .then(() => {
+        bootFill.style.width = "100%";
+        bootSub.textContent = "Ready";
+        requestAnimationFrame(() => boot.classList.add("is-done"));
+        frame();
+      })
+      .catch((err) => {
+        console.error(err);
+        bootSub.textContent = "Could not load the figure.";
+      });
+  </script>
+</body>
+</html>
