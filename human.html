@@ -1,0 +1,743 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="dark" />
+  <meta name="theme-color" content="#05060a" />
+  <title>Human — Studio Figure</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='11' r='4.2' fill='none' stroke='%23d7e6f5' stroke-width='1.3'/%3E%3Cpath d='M8 26c1.4-6 4.2-8.4 8-8.4S22.6 20 24 26' fill='none' stroke='%23d7e6f5' stroke-width='1.3'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      color-scheme: dark;
+      --text: rgba(236, 242, 248, 0.94);
+      --muted: rgba(196, 210, 224, 0.62);
+      --line: rgba(186, 210, 230, 0.18);
+      --panel: rgba(8, 10, 16, 0.62);
+      --ice: #d7e8f6;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      height: 100%;
+      overflow: hidden;
+      background: #05060a;
+      color: var(--text);
+      font-family: "Outfit", "Avenir Next", "Segoe UI", sans-serif;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    canvas#view {
+      position: fixed;
+      inset: 0;
+      display: block;
+      width: 100%;
+      height: 100dvh;
+      z-index: 1;
+      cursor: grab;
+      touch-action: none;
+    }
+    canvas#view:active { cursor: grabbing; }
+    .vignette {
+      position: fixed;
+      inset: 0;
+      z-index: 2;
+      pointer-events: none;
+      background:
+        radial-gradient(ellipse at 50% 42%, transparent 42%, rgba(0, 0, 0, 0.46) 100%),
+        linear-gradient(180deg, rgba(5, 6, 10, 0.18), transparent 18%, transparent 78%, rgba(5, 6, 10, 0.42));
+    }
+    .topbar {
+      position: fixed;
+      top: calc(18px + env(safe-area-inset-top, 0px));
+      left: calc(18px + env(safe-area-inset-left, 0px));
+      right: calc(18px + env(safe-area-inset-right, 0px));
+      z-index: 5;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      pointer-events: none;
+    }
+    .brand-mark {
+      font-size: 15px;
+      font-weight: 500;
+      letter-spacing: 0.22em;
+      text-transform: uppercase;
+    }
+    .brand-sub {
+      margin-top: 4px;
+      font-size: 10px;
+      letter-spacing: 0.24em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+    .hud {
+      position: fixed;
+      left: 50%;
+      bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+      transform: translateX(-50%);
+      z-index: 5;
+      width: min(420px, calc(100vw - 20px));
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      pointer-events: none;
+    }
+    .group {
+      pointer-events: auto;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 5px;
+      padding: 5px;
+      border-radius: 16px;
+      border: 1px solid var(--line);
+      background: var(--panel);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+    }
+    .group.clips { grid-template-columns: repeat(4, 1fr); }
+    .group button {
+      appearance: none;
+      border: 0;
+      min-height: 36px;
+      border-radius: 12px;
+      background: transparent;
+      color: var(--muted);
+      font: 500 11px/1 "Outfit", sans-serif;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      cursor: pointer;
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .group button[aria-pressed="true"] {
+      background: rgba(215, 232, 246, 0.12);
+      color: var(--ice);
+      box-shadow: inset 0 0 0 1px rgba(215, 232, 246, 0.16);
+    }
+    .hint {
+      margin: 0;
+      text-align: center;
+      color: rgba(196, 210, 224, 0.48);
+      font-size: 11px;
+      letter-spacing: 0.08em;
+    }
+    .boot {
+      position: fixed;
+      inset: 0;
+      z-index: 8;
+      display: grid;
+      place-items: center;
+      background: radial-gradient(ellipse at 50% 40%, #10141c 0%, #05060a 70%);
+      transition: opacity 0.55s ease, visibility 0.55s ease;
+    }
+    .boot.is-done {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+    .boot-mark {
+      font-size: 18px;
+      letter-spacing: 0.28em;
+      text-transform: uppercase;
+      text-align: center;
+    }
+    .boot-sub {
+      margin-top: 10px;
+      text-align: center;
+      color: var(--muted);
+      font-size: 12px;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+    }
+    .boot-bar {
+      width: 148px;
+      height: 2px;
+      margin: 18px auto 0;
+      border-radius: 99px;
+      background: rgba(215, 232, 246, 0.12);
+      overflow: hidden;
+    }
+    .boot-bar > i {
+      display: block;
+      height: 100%;
+      width: 8%;
+      background: linear-gradient(90deg, #9eb6cc, #f0e2c4);
+      transition: width 0.2s ease;
+    }
+    body.hide-ui .topbar,
+    body.hide-ui .hud,
+    body.hide-ui .hint { display: none; }
+    @media (min-width: 900px) {
+      .hud {
+        left: auto;
+        right: calc(22px + env(safe-area-inset-right, 0px));
+        bottom: calc(22px + env(safe-area-inset-bottom, 0px));
+        transform: none;
+        width: 292px;
+      }
+      .hint { text-align: right; }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="view"></canvas>
+  <div class="vignette"></div>
+  <header class="topbar">
+    <div>
+      <div class="brand-mark">Human</div>
+      <div class="brand-sub">Studio figure</div>
+    </div>
+  </header>
+  <div class="hud">
+    <div class="group" role="group" aria-label="Camera">
+      <button type="button" data-cam="full" aria-pressed="true">Full Body</button>
+      <button type="button" data-cam="face" aria-pressed="false">Face &amp; Eyes</button>
+    </div>
+    <div class="group" role="group" aria-label="Surface">
+      <button type="button" data-surface="textured" aria-pressed="true">Textured</button>
+      <button type="button" data-surface="obsidian" aria-pressed="false">Obsidian</button>
+    </div>
+    <div class="group clips" role="group" aria-label="Animation">
+      <button type="button" data-clip="Walk" aria-pressed="true">Walk</button>
+      <button type="button" data-clip="CombatStance" aria-pressed="false">Combat</button>
+      <button type="button" data-clip="LookAround" aria-pressed="false">Look</button>
+      <button type="button" data-clip="ArmGesture" aria-pressed="false">Gesture</button>
+    </div>
+    <div class="group" role="group" aria-label="Playback">
+      <button type="button" id="pause-btn" aria-pressed="false">Pause</button>
+      <button type="button" id="play-btn" aria-pressed="true">Play</button>
+    </div>
+    <p class="hint">Drag to orbit · Pinch to zoom</p>
+  </div>
+  <div class="boot" id="boot">
+    <div>
+      <div class="boot-mark">Human</div>
+      <div class="boot-sub" id="boot-sub">The figure appears</div>
+      <div class="boot-bar"><i id="boot-fill"></i></div>
+    </div>
+  </div>
+
+  <script>
+    window.addEventListener("error", function (event) {
+      var el = document.getElementById("boot-sub");
+      if (!el) return;
+      var message = String(event && event.message || "");
+      if (/three|import|module|webgl|failed to fetch/i.test(message)) {
+        el.textContent = "Could not load. A network connection is needed for Three.js.";
+      }
+    });
+  </script>
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+    }
+  }
+  </script>
+  <script type="module">
+    import * as THREE from "three";
+    import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+    import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+    import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+    import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+    import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+    import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+    import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+
+    const params = new URLSearchParams(location.search);
+    if (params.get("ui") === "0") document.body.classList.add("hide-ui");
+
+    const CLIP_NAMES = ["Walk", "CombatStance", "LookAround", "ArmGesture"];
+    const canvas = document.getElementById("view");
+    const boot = document.getElementById("boot");
+    const bootSub = document.getElementById("boot-sub");
+    const bootFill = document.getElementById("boot-fill");
+
+    const renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: true,
+      alpha: false,
+      powerPreference: "high-performance",
+    });
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.02;
+    renderer.shadowMap.enabled = false;
+
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.Fog(0x070910, 6.5, 14);
+
+    const camera = new THREE.PerspectiveCamera(32, 1, 0.05, 40);
+    const controls = new OrbitControls(camera, canvas);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.055;
+    controls.enablePan = false;
+    controls.minDistance = 0.28;
+    controls.maxDistance = 6.2;
+    controls.minPolarAngle = 0.18;
+    controls.maxPolarAngle = Math.PI * 0.49;
+    controls.rotateSpeed = 0.72;
+    controls.zoomSpeed = 0.85;
+    controls.target.set(0, 0.98, 0);
+
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+
+    const state = {
+      cam: params.get("shot") === "face" ? "face" : "full",
+      surface: params.get("surface") === "obsidian" ? "obsidian" : "textured",
+      clip: CLIP_NAMES.includes(params.get("clip")) ? params.get("clip") : "Walk",
+      paused: params.get("paused") === "1",
+    };
+
+    const figure = new THREE.Group();
+    scene.add(figure);
+
+    let bodyMeshes = [];
+    let texturedMats = [];
+    let obsidianMat = null;
+    let mixer = null;
+    let actions = {};
+    let currentAction = null;
+    let headBone = null;
+    let bodyHeight = 1.965;
+    let fullTarget = new THREE.Vector3(0, 0.98, 0);
+    let glide = null;
+    let usePost = true;
+    let composer = null;
+    let keyLight = null;
+    let rimLight = null;
+    let fillLight = null;
+
+    const headWorld = new THREE.Vector3();
+    const faceTarget = new THREE.Vector3();
+    const followDelta = new THREE.Vector3();
+
+    function makeBackdrop() {
+      const geo = new THREE.SphereGeometry(18, 32, 20);
+      const mat = new THREE.ShaderMaterial({
+        side: THREE.BackSide,
+        depthWrite: false,
+        uniforms: {
+          uTop: { value: new THREE.Color("#0d1018") },
+          uBot: { value: new THREE.Color("#05060a") },
+        },
+        vertexShader: `
+          varying vec3 vPos;
+          void main() {
+            vPos = position;
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: `
+          uniform vec3 uTop;
+          uniform vec3 uBot;
+          varying vec3 vPos;
+          void main() {
+            float h = clamp(vPos.y / 18.0 * 0.5 + 0.48, 0.0, 1.0);
+            vec3 col = mix(uBot, uTop, smoothstep(0.02, 0.98, h));
+            float glow = smoothstep(0.55, 0.0, length(vPos.xz) / 18.0) * 0.08;
+            col += vec3(0.04, 0.05, 0.07) * glow;
+            gl_FragColor = vec4(col, 1.0);
+          }
+        `,
+      });
+      mat.toneMapped = true;
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.frustumCulled = false;
+      scene.add(mesh);
+    }
+
+    function makeFloor() {
+      const geo = new THREE.CircleGeometry(3.8, 80);
+      const mat = new THREE.ShaderMaterial({
+        uniforms: {
+          uInner: { value: new THREE.Color("#1a2030") },
+          uOuter: { value: new THREE.Color("#0c1018") },
+        },
+        vertexShader: `
+          varying vec3 vWorld;
+          void main() {
+            vec4 world = modelMatrix * vec4(position, 1.0);
+            vWorld = world.xyz;
+            gl_Position = projectionMatrix * viewMatrix * world;
+          }
+        `,
+        fragmentShader: `
+          uniform vec3 uInner;
+          uniform vec3 uOuter;
+          varying vec3 vWorld;
+          void main() {
+            float r = length(vWorld.xz);
+            float t = smoothstep(0.15, 3.4, r);
+            vec3 col = mix(uInner, uOuter, t);
+            float ring = smoothstep(0.55, 0.18, abs(r - 0.62)) * 0.08;
+            col += vec3(0.22, 0.28, 0.36) * ring;
+            gl_FragColor = vec4(col, 1.0);
+          }
+        `,
+      });
+      mat.toneMapped = true;
+      const floor = new THREE.Mesh(geo, mat);
+      floor.rotation.x = -Math.PI / 2;
+      floor.position.y = 0;
+      scene.add(floor);
+
+      const shadow = new THREE.Mesh(
+        new THREE.CircleGeometry(0.46, 48),
+        new THREE.MeshBasicMaterial({
+          color: 0x000000,
+          transparent: true,
+          opacity: 0.4,
+          depthWrite: false,
+        })
+      );
+      shadow.rotation.x = -Math.PI / 2;
+      shadow.position.y = 0.002;
+      scene.add(shadow);
+    }
+
+    function makeLights() {
+      const hemi = new THREE.HemisphereLight(0xc9d7ea, 0x1a120c, 0.46);
+      scene.add(hemi);
+
+      keyLight = new THREE.DirectionalLight(0xffe2c4, 1.95);
+      keyLight.position.set(1.35, 2.6, 2.4);
+      scene.add(keyLight);
+
+      fillLight = new THREE.DirectionalLight(0x9eb4cc, 0.58);
+      fillLight.position.set(-2.1, 1.4, 1.2);
+      scene.add(fillLight);
+
+      rimLight = new THREE.DirectionalLight(0xb9d4ff, 1.9);
+      rimLight.position.set(-0.4, 2.2, -2.6);
+      scene.add(rimLight);
+
+      const faceKey = new THREE.PointLight(0xfff1dc, 0.42, 1.6, 2);
+      faceKey.position.set(0.1, 1.82, 0.55);
+      scene.add(faceKey);
+    }
+
+    function makeObsidianMaterial() {
+      const mat = new THREE.MeshPhysicalMaterial({
+        color: 0x07090e,
+        roughness: 0.64,
+        metalness: 0.0,
+        clearcoat: 0.16,
+        clearcoatRoughness: 0.38,
+        envMapIntensity: 0.03,
+        reflectivity: 0.06,
+      });
+      mat.onBeforeCompile = (shader) => {
+        shader.uniforms.uRimColor = { value: new THREE.Color("#b7cce0") };
+        shader.uniforms.uRimPower = { value: 3.4 };
+        shader.uniforms.uRimStrength = { value: 0.42 };
+        shader.fragmentShader = shader.fragmentShader
+          .replace(
+            "#include <common>",
+            `#include <common>
+             uniform vec3 uRimColor;
+             uniform float uRimPower;
+             uniform float uRimStrength;`
+          )
+          .replace(
+            "#include <opaque_fragment>",
+            `float rim = pow(1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0), uRimPower);
+             outgoingLight += uRimColor * rim * uRimStrength;
+             #include <opaque_fragment>`
+          );
+      };
+      mat.customProgramCacheKey = () => "obsidian-rim-skin";
+      return mat;
+    }
+
+    function applySurfaceMode() {
+      const obsidian = state.surface === "obsidian";
+      bodyMeshes.forEach((mesh, i) => {
+        mesh.material = obsidian ? obsidianMat : texturedMats[i];
+      });
+      if (keyLight && rimLight && fillLight) {
+        keyLight.intensity = obsidian ? 0.62 : 1.95;
+        fillLight.intensity = obsidian ? 0.16 : 0.58;
+        rimLight.intensity = obsidian ? 1.55 : 1.9;
+      }
+      renderer.toneMappingExposure = obsidian ? 0.86 : 1.02;
+    }
+
+    function readHeadTarget() {
+      if (headBone) {
+        headBone.getWorldPosition(headWorld);
+        faceTarget.set(headWorld.x, headWorld.y + 0.075, headWorld.z + 0.035);
+      } else {
+        faceTarget.set(0, bodyHeight * 0.9, 0.04);
+      }
+      if ((camera.aspect || 1) < 0.7) faceTarget.y -= 0.1;
+      return faceTarget;
+    }
+
+    function shotFor(name) {
+      const aspect = camera.aspect || 1;
+      if (name === "face") {
+        const target = readHeadTarget().clone();
+        const mobile = aspect < 0.7;
+        const dist = mobile ? 1.14 : 0.70;
+        return {
+          pos: new THREE.Vector3(target.x, target.y + (mobile ? 0.08 : 0.02), target.z + dist),
+          target,
+        };
+      }
+      const mobile = aspect < 0.7;
+      const dist = mobile ? 5.15 : 4.35;
+      const target = fullTarget.clone();
+      if (mobile) target.y -= 0.22;
+      return {
+        pos: new THREE.Vector3(0.08, target.y + 0.02, dist),
+        target,
+      };
+    }
+
+    function applyShot(name, instant) {
+      const shot = shotFor(name);
+      if (instant) {
+        camera.position.copy(shot.pos);
+        controls.target.copy(shot.target);
+        controls.update();
+        glide = null;
+        return;
+      }
+      glide = {
+        t: 0,
+        dur: 0.85,
+        fromPos: camera.position.clone(),
+        toPos: shot.pos,
+        fromTarget: controls.target.clone(),
+        toTarget: shot.target,
+      };
+    }
+
+    function easeInOut(t) {
+      return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+    }
+
+    function playClip(name) {
+      const next = actions[name];
+      if (!next) return;
+      if (currentAction === next) {
+        state.clip = name;
+        syncButtons();
+        return;
+      }
+      next.enabled = true;
+      next.setEffectiveTimeScale(1);
+      next.setEffectiveWeight(1);
+      next.play();
+      if (currentAction) currentAction.crossFadeTo(next, 0.35, false);
+      else next.fadeIn(0.2);
+      currentAction = next;
+      state.clip = name;
+      if (state.paused && mixer) mixer.update(0.35);
+      syncButtons();
+    }
+
+    function setPaused(paused) {
+      state.paused = paused;
+      if (mixer) mixer.timeScale = paused ? 0 : 1;
+      syncButtons();
+    }
+
+    function syncButtons() {
+      document.querySelectorAll("[data-cam]").forEach((btn) => {
+        btn.setAttribute("aria-pressed", btn.dataset.cam === state.cam ? "true" : "false");
+      });
+      document.querySelectorAll("[data-surface]").forEach((btn) => {
+        btn.setAttribute("aria-pressed", btn.dataset.surface === state.surface ? "true" : "false");
+      });
+      document.querySelectorAll("[data-clip]").forEach((btn) => {
+        btn.setAttribute("aria-pressed", btn.dataset.clip === state.clip ? "true" : "false");
+      });
+      const pauseBtn = document.getElementById("pause-btn");
+      const playBtn = document.getElementById("play-btn");
+      if (pauseBtn) pauseBtn.setAttribute("aria-pressed", state.paused ? "true" : "false");
+      if (playBtn) playBtn.setAttribute("aria-pressed", state.paused ? "false" : "true");
+    }
+
+    function bindUi() {
+      document.querySelectorAll("[data-cam]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.cam = btn.dataset.cam;
+          applyShot(state.cam, false);
+          syncButtons();
+        });
+      });
+      document.querySelectorAll("[data-surface]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.surface = btn.dataset.surface;
+          applySurfaceMode();
+          syncButtons();
+        });
+      });
+      document.querySelectorAll("[data-clip]").forEach((btn) => {
+        btn.addEventListener("click", () => playClip(btn.dataset.clip));
+      });
+      document.getElementById("pause-btn")?.addEventListener("click", () => setPaused(true));
+      document.getElementById("play-btn")?.addEventListener("click", () => setPaused(false));
+    }
+
+    function resize() {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      const mobile = Math.min(w, h) < 700;
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, mobile ? 1.6 : 2));
+      renderer.setSize(w, h, false);
+      camera.aspect = w / Math.max(h, 1);
+      camera.fov = camera.aspect < 0.7 ? 36 : 32;
+      camera.updateProjectionMatrix();
+      if (composer) composer.setSize(w, h);
+    }
+
+    function setupPost() {
+      try {
+        composer = new EffectComposer(renderer);
+        composer.addPass(new RenderPass(scene, camera));
+        const bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.04, 0.2, 0.94);
+        composer.addPass(bloom);
+        composer.addPass(new OutputPass());
+      } catch (err) {
+        console.warn(err);
+        usePost = false;
+        composer = null;
+      }
+    }
+
+    function renderFrame() {
+      if (!usePost || !composer) {
+        renderer.render(scene, camera);
+        return;
+      }
+      try {
+        composer.render();
+      } catch (err) {
+        console.warn(err);
+        usePost = false;
+        renderer.render(scene, camera);
+      }
+    }
+
+    function trackFace(dt) {
+      if (state.cam !== "face" || glide) return;
+      readHeadTarget();
+      const k = 1 - Math.exp(-7 * dt);
+      followDelta.copy(faceTarget).sub(controls.target).multiplyScalar(k);
+      controls.target.add(followDelta);
+      camera.position.add(followDelta);
+    }
+
+    async function loadFigure() {
+      const loader = new GLTFLoader();
+      const gltf = await loader.loadAsync("assets/human-3d.glb", (ev) => {
+        if (!ev.total) return;
+        const p = Math.max(8, Math.min(96, (ev.loaded / ev.total) * 100));
+        bootFill.style.width = p + "%";
+      });
+
+      const root = gltf.scene;
+      texturedMats = [];
+      bodyMeshes = [];
+      root.traverse((obj) => {
+        if (obj.isBone && obj.name === "Head") headBone = obj;
+        if (!obj.isMesh) return;
+        obj.frustumCulled = false;
+        obj.castShadow = false;
+        const mat = obj.material;
+        if (mat.map) {
+          mat.map.colorSpace = THREE.SRGBColorSpace;
+          mat.map.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+        }
+        if (mat.metalnessMap || mat.roughnessMap) {
+          mat.envMapIntensity = 0.72;
+        } else {
+          mat.roughness = 0.58;
+          mat.metalness = 0.04;
+          mat.envMapIntensity = 0.62;
+        }
+        bodyMeshes.push(obj);
+        texturedMats.push(mat);
+      });
+
+      figure.add(root);
+      figure.updateMatrixWorld(true);
+
+      const box = new THREE.Box3().setFromObject(figure);
+      if (Number.isFinite(box.min.y)) figure.position.y -= box.min.y;
+      figure.updateMatrixWorld(true);
+      bodyHeight = Math.max(1.6, box.max.y - box.min.y);
+      fullTarget.set(0, bodyHeight * 0.5, 0);
+
+      mixer = new THREE.AnimationMixer(root);
+      actions = {};
+      gltf.animations.forEach((clip) => {
+        const action = mixer.clipAction(clip);
+        action.setLoop(THREE.LoopRepeat, Infinity);
+        action.clampWhenFinished = false;
+        actions[clip.name] = action;
+      });
+      playClip(state.clip);
+      mixer.timeScale = state.paused ? 0 : 1;
+      mixer.update(0);
+
+      obsidianMat = makeObsidianMaterial();
+      applySurfaceMode();
+      applyShot(state.cam, true);
+    }
+
+    makeBackdrop();
+    makeFloor();
+    makeLights();
+    bindUi();
+    syncButtons();
+    setupPost();
+    resize();
+    window.addEventListener("resize", resize);
+    window.addEventListener("orientationchange", () => setTimeout(resize, 80));
+
+    const clock = new THREE.Clock();
+    function frame() {
+      requestAnimationFrame(frame);
+      const dt = Math.min(clock.getDelta(), 0.05);
+      if (mixer) mixer.update(dt);
+      if (glide) {
+        glide.t += dt;
+        const k = easeInOut(Math.min(1, glide.t / glide.dur));
+        if (state.cam === "face") {
+          const shot = shotFor("face");
+          glide.toPos.copy(shot.pos);
+          glide.toTarget.copy(shot.target);
+        }
+        camera.position.lerpVectors(glide.fromPos, glide.toPos, k);
+        controls.target.lerpVectors(glide.fromTarget, glide.toTarget, k);
+        if (glide.t >= glide.dur) glide = null;
+      }
+      trackFace(dt);
+      controls.update();
+      renderFrame();
+    }
+
+    loadFigure()
+      .then(() => {
+        bootFill.style.width = "100%";
+        bootSub.textContent = "Ready";
+        requestAnimationFrame(() => boot.classList.add("is-done"));
+        frame();
+      })
+      .catch((err) => {
+        console.error(err);
+        bootSub.textContent = "Could not load the figure.";
+      });
+  </script>
+</body>
+</html>
