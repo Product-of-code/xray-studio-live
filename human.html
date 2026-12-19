@@ -98,15 +98,16 @@
       backdrop-filter: blur(16px);
       -webkit-backdrop-filter: blur(16px);
     }
+    .group.clips { grid-template-columns: repeat(4, 1fr); }
     .group button {
       appearance: none;
       border: 0;
-      min-height: 32px;
+      min-height: 36px;
       border-radius: 12px;
       background: transparent;
       color: var(--muted);
       font: 500 11px/1 "Outfit", sans-serif;
-      letter-spacing: 0.12em;
+      letter-spacing: 0.08em;
       text-transform: uppercase;
       cursor: pointer;
       touch-action: manipulation;
@@ -176,7 +177,7 @@
         right: calc(22px + env(safe-area-inset-right, 0px));
         bottom: calc(22px + env(safe-area-inset-bottom, 0px));
         transform: none;
-        width: 280px;
+        width: 292px;
       }
       .hint { text-align: right; }
     }
@@ -196,17 +197,19 @@
       <button type="button" data-cam="full" aria-pressed="true">Full Body</button>
       <button type="button" data-cam="face" aria-pressed="false">Face &amp; Eyes</button>
     </div>
-    <div class="group" role="group" aria-label="Eyes">
-      <button type="button" data-eyes="realistic" aria-pressed="true">Realistic</button>
-      <button type="button" data-eyes="light" aria-pressed="false">Pure Light</button>
-    </div>
     <div class="group" role="group" aria-label="Surface">
       <button type="button" data-surface="textured" aria-pressed="true">Textured</button>
       <button type="button" data-surface="obsidian" aria-pressed="false">Obsidian</button>
     </div>
-    <div class="group" role="group" aria-label="Motion">
-      <button type="button" data-alive="1" aria-pressed="true">Alive</button>
-      <button type="button" data-alive="0" aria-pressed="false">Still</button>
+    <div class="group clips" role="group" aria-label="Animation">
+      <button type="button" data-clip="Walk" aria-pressed="true">Walk</button>
+      <button type="button" data-clip="CombatStance" aria-pressed="false">Combat</button>
+      <button type="button" data-clip="LookAround" aria-pressed="false">Look</button>
+      <button type="button" data-clip="ArmGesture" aria-pressed="false">Gesture</button>
+    </div>
+    <div class="group" role="group" aria-label="Playback">
+      <button type="button" id="pause-btn" aria-pressed="false">Pause</button>
+      <button type="button" id="play-btn" aria-pressed="true">Play</button>
     </div>
     <p class="hint">Drag to orbit · Pinch to zoom</p>
   </div>
@@ -223,7 +226,7 @@
       var el = document.getElementById("boot-sub");
       if (!el) return;
       var message = String(event && event.message || "");
-      if (/three|import|module|webgl|failed to fetch|meshopt/i.test(message)) {
+      if (/three|import|module|webgl|failed to fetch/i.test(message)) {
         el.textContent = "Could not load. A network connection is needed for Three.js.";
       }
     });
@@ -240,7 +243,6 @@
     import * as THREE from "three";
     import { OrbitControls } from "three/addons/controls/OrbitControls.js";
     import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-    import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
     import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
     import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
     import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
@@ -250,6 +252,7 @@
     const params = new URLSearchParams(location.search);
     if (params.get("ui") === "0") document.body.classList.add("hide-ui");
 
+    const CLIP_NAMES = ["Walk", "CombatStance", "LookAround", "ArmGesture"];
     const canvas = document.getElementById("view");
     const boot = document.getElementById("boot");
     const bootSub = document.getElementById("boot-sub");
@@ -263,7 +266,7 @@
     });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 0.98;
+    renderer.toneMappingExposure = 1.02;
     renderer.shadowMap.enabled = false;
 
     const scene = new THREE.Scene();
@@ -285,19 +288,11 @@
     const pmrem = new THREE.PMREMGenerator(renderer);
     scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
 
-    // Measured on assets/human-3d.glb after the file's node transform.
-    // Left/right pupil centers come from the painted irises, then seated in the sockets.
-    const EYE_L = new THREE.Vector3(-0.05318, 0.81840, 0.08542);
-    const EYE_R = new THREE.Vector3(0.02564, 0.82220, 0.08854);
-    const EYE_RADIUS = 0.01305;
-    const NECK = new THREE.Vector3(-0.012, 0.705, 0.018);
-    const NODE_SCALE = 0.9826986491680145;
-
     const state = {
       cam: params.get("shot") === "face" ? "face" : "full",
-      eyes: params.get("eyes") === "light" ? "light" : "realistic",
       surface: params.get("surface") === "obsidian" ? "obsidian" : "textured",
-      alive: params.get("still") === "1" || params.get("alive") === "0" ? false : true,
+      clip: CLIP_NAMES.includes(params.get("clip")) ? params.get("clip") : "Walk",
+      paused: params.get("paused") === "1",
     };
 
     const figure = new THREE.Group();
@@ -306,180 +301,22 @@
     let bodyMeshes = [];
     let texturedMats = [];
     let obsidianMat = null;
-    let eyeRig = null;
-    let headRig = null;
-    let floorY = 0;
-    let figureLift = 0;
+    let mixer = null;
+    let actions = {};
+    let currentAction = null;
+    let headBone = null;
     let bodyHeight = 1.965;
-    let faceTarget = new THREE.Vector3(0, 1.83, 0.06);
     let fullTarget = new THREE.Vector3(0, 0.98, 0);
     let glide = null;
     let usePost = true;
     let composer = null;
-    let bloomPass = null;
     let keyLight = null;
     let rimLight = null;
     let fillLight = null;
 
-    const aliveUniforms = {
-      uAlive: { value: 1 },
-      uBreath: { value: 0 },
-      uSway: { value: 0 },
-      uHeadYaw: { value: 0 },
-      uHeadPitch: { value: 0 },
-      uHeadRoll: { value: 0 },
-      uHemPhase: { value: 0 },
-      uLift: { value: 0 },
-      uScale: { value: NODE_SCALE },
-      uNeck: { value: NECK.clone() },
-    };
-
-    const pointer = { x: 0, y: 0, last: -10, seen: false };
-    const gaze = { yaw: 0, pitch: 0, idleYaw: 0, idlePitch: 0, nextShift: 1.8, nextSaccade: 0.9, saccadeYaw: 0, saccadePitch: 0, saccadeUntil: 0 };
-    const blink = { next: 2.4, t: 0, closing: false, twice: false, amount: 0 };
-
-    const ALIVE_PARS = `
-      uniform float uAlive;
-      uniform float uBreath;
-      uniform float uSway;
-      uniform float uHeadYaw;
-      uniform float uHeadPitch;
-      uniform float uHeadRoll;
-      uniform float uHemPhase;
-      uniform float uLift;
-      uniform float uScale;
-      uniform vec3 uNeck;
-      vec3 rotateAliveHead(vec3 p, vec3 pivot, float yaw, float pitch, float roll) {
-        vec3 r = p - pivot;
-        float cy = cos(yaw); float sy = sin(yaw);
-        r = vec3(cy * r.x + sy * r.z, r.y, -sy * r.x + cy * r.z);
-        float cp = cos(pitch); float sp = sin(pitch);
-        r = vec3(r.x, cp * r.y - sp * r.z, sp * r.y + cp * r.z);
-        float cr = cos(roll); float sr = sin(roll);
-        r = vec3(cr * r.x - sr * r.y, sr * r.x + cr * r.y, r.z);
-        return pivot + r;
-      }
-      vec3 deformAlive(vec3 localPos) {
-        if (uAlive < 0.5) return localPos;
-        vec3 world = (modelMatrix * vec4(localPos, 1.0)).xyz;
-        vec3 rest = world;
-        rest.y -= uLift;
-        float plant = smoothstep(-0.80, -0.62, rest.y);
-        float chest = smoothstep(0.26, 0.40, rest.y) * (1.0 - smoothstep(0.58, 0.70, rest.y));
-        float upper = smoothstep(0.34, 0.56, rest.y);
-        float hem = smoothstep(-0.74, -0.58, rest.y) * (1.0 - smoothstep(-0.28, -0.12, rest.y));
-        float headW = smoothstep(0.66, 0.78, rest.y);
-        vec3 posed = rest;
-        posed.z += uBreath * 0.009 * chest * plant;
-        posed.y += uBreath * 0.0055 * upper * plant;
-        posed.x += uSway * upper * plant;
-        posed.z += sin(uHemPhase + rest.x * 9.0) * 0.0065 * hem * plant;
-        posed.x += cos(uHemPhase * 0.85 + rest.y * 6.0) * 0.0024 * hem * plant;
-        vec3 neckNow = uNeck;
-        neckNow.y += uBreath * 0.0055 * smoothstep(0.34, 0.56, uNeck.y);
-        neckNow.x += uSway * smoothstep(0.34, 0.56, uNeck.y);
-        vec3 turned = rotateAliveHead(posed, neckNow, uHeadYaw, uHeadPitch, uHeadRoll);
-        posed = mix(posed, turned, headW);
-        vec3 delta = posed - rest;
-        return localPos + delta / uScale;
-      }
-      vec3 deformAliveNormal(vec3 localNormal, vec3 localPos) {
-        if (uAlive < 0.5) return localNormal;
-        vec3 world = (modelMatrix * vec4(localPos, 1.0)).xyz;
-        float y = world.y - uLift;
-        float headW = smoothstep(0.66, 0.78, y);
-        if (headW < 0.001) return localNormal;
-        vec3 n = localNormal;
-        float cy = cos(uHeadYaw * headW); float sy = sin(uHeadYaw * headW);
-        n = vec3(cy * n.x + sy * n.z, n.y, -sy * n.x + cy * n.z);
-        float cp = cos(uHeadPitch * headW); float sp = sin(uHeadPitch * headW);
-        n = vec3(n.x, cp * n.y - sp * n.z, sp * n.y + cp * n.z);
-        float cr = cos(uHeadRoll * headW); float sr = sin(uHeadRoll * headW);
-        n = vec3(cr * n.x - sr * n.y, sr * n.x + cr * n.y, n.z);
-        return normalize(n);
-      }
-    `;
-
-    function bindAliveUniforms(shader) {
-      shader.uniforms.uAlive = aliveUniforms.uAlive;
-      shader.uniforms.uBreath = aliveUniforms.uBreath;
-      shader.uniforms.uSway = aliveUniforms.uSway;
-      shader.uniforms.uHeadYaw = aliveUniforms.uHeadYaw;
-      shader.uniforms.uHeadPitch = aliveUniforms.uHeadPitch;
-      shader.uniforms.uHeadRoll = aliveUniforms.uHeadRoll;
-      shader.uniforms.uHemPhase = aliveUniforms.uHemPhase;
-      shader.uniforms.uLift = aliveUniforms.uLift;
-      shader.uniforms.uScale = aliveUniforms.uScale;
-      shader.uniforms.uNeck = aliveUniforms.uNeck;
-    }
-
-    function attachAliveDeform(material) {
-      material.onBeforeCompile = (shader) => {
-        bindAliveUniforms(shader);
-        shader.vertexShader = shader.vertexShader
-          .replace("#include <common>", "#include <common>\n" + ALIVE_PARS)
-          .replace("#include <beginnormal_vertex>", "#include <beginnormal_vertex>\nobjectNormal = deformAliveNormal(objectNormal, position);")
-          .replace("#include <begin_vertex>", "#include <begin_vertex>\ntransformed = deformAlive(transformed);");
-      };
-      material.customProgramCacheKey = () => "alive-deform-v1";
-    }
-
-    function smoothstep(edge0, edge1, x) {
-      const t = Math.min(1, Math.max(0, (x - edge0) / (edge1 - edge0)));
-      return t * t * (3 - 2 * t);
-    }
-
-    function breathWave(time) {
-      const cycle = 4.5;
-      const p = (time % cycle) / cycle;
-      const rise = p < 0.42 ? p / 0.42 : 1 - (p - 0.42) / 0.58;
-      return rise * rise * (3 - 2 * rise);
-    }
-
-    function rotateAliveHead(p, pivot, yaw, pitch, roll) {
-      let x = p.x - pivot.x;
-      let y = p.y - pivot.y;
-      let z = p.z - pivot.z;
-      let cy = Math.cos(yaw);
-      let sy = Math.sin(yaw);
-      let x1 = cy * x + sy * z;
-      let z1 = -sy * x + cy * z;
-      x = x1; z = z1;
-      let cp = Math.cos(pitch);
-      let sp = Math.sin(pitch);
-      let y2 = cp * y - sp * z;
-      let z2 = sp * y + cp * z;
-      y = y2; z = z2;
-      let cr = Math.cos(roll);
-      let sr = Math.sin(roll);
-      let x3 = cr * x - sr * y;
-      let y3 = sr * x + cr * y;
-      return new THREE.Vector3(pivot.x + x3, pivot.y + y3, pivot.z + z);
-    }
-
-    function neckNow() {
-      const upper = smoothstep(0.34, 0.56, NECK.y);
-      return new THREE.Vector3(
-        NECK.x + aliveUniforms.uSway.value * upper,
-        NECK.y + aliveUniforms.uBreath.value * 0.0055 * upper,
-        NECK.z
-      );
-    }
-
-    function deformHeadPoint(rest) {
-      if (!state.alive) return rest.clone();
-      const posed = rest.clone();
-      const upper = smoothstep(0.34, 0.56, rest.y);
-      posed.y += aliveUniforms.uBreath.value * 0.0055 * upper;
-      posed.x += aliveUniforms.uSway.value * upper;
-      return rotateAliveHead(
-        posed,
-        neckNow(),
-        aliveUniforms.uHeadYaw.value,
-        aliveUniforms.uHeadPitch.value,
-        aliveUniforms.uHeadRoll.value
-      );
-    }
+    const headWorld = new THREE.Vector3();
+    const faceTarget = new THREE.Vector3();
+    const followDelta = new THREE.Vector3();
 
     function makeBackdrop() {
       const geo = new THREE.SphereGeometry(18, 32, 20);
@@ -552,11 +389,11 @@
       scene.add(floor);
 
       const shadow = new THREE.Mesh(
-        new THREE.CircleGeometry(0.42, 48),
+        new THREE.CircleGeometry(0.46, 48),
         new THREE.MeshBasicMaterial({
           color: 0x000000,
           transparent: true,
-          opacity: 0.38,
+          opacity: 0.4,
           depthWrite: false,
         })
       );
@@ -566,323 +403,56 @@
     }
 
     function makeLights() {
-      const hemi = new THREE.HemisphereLight(0xc9d7ea, 0x1a120c, 0.42);
+      const hemi = new THREE.HemisphereLight(0xc9d7ea, 0x1a120c, 0.46);
       scene.add(hemi);
 
-      keyLight = new THREE.DirectionalLight(0xffe2c4, 1.85);
+      keyLight = new THREE.DirectionalLight(0xffe2c4, 1.95);
       keyLight.position.set(1.35, 2.6, 2.4);
       scene.add(keyLight);
 
-      fillLight = new THREE.DirectionalLight(0x9eb4cc, 0.55);
+      fillLight = new THREE.DirectionalLight(0x9eb4cc, 0.58);
       fillLight.position.set(-2.1, 1.4, 1.2);
       scene.add(fillLight);
 
-      rimLight = new THREE.DirectionalLight(0xb9d4ff, 1.85);
+      rimLight = new THREE.DirectionalLight(0xb9d4ff, 1.9);
       rimLight.position.set(-0.4, 2.2, -2.6);
       scene.add(rimLight);
 
-      const eyeKey = new THREE.PointLight(0xfff1dc, 0.55, 1.4, 2);
-      eyeKey.position.set(0.12, 1.95, 0.42);
-      scene.add(eyeKey);
-    }
-
-    function irisTexture() {
-      const size = 256;
-      const c = document.createElement("canvas");
-      c.width = c.height = size;
-      const g = c.getContext("2d");
-      const cx = size / 2;
-      const img = g.createImageData(size, size);
-      for (let y = 0; y < size; y++) {
-        for (let x = 0; x < size; x++) {
-          const dx = (x - cx) / cx;
-          const dy = (y - cx) / cx;
-          const r = Math.hypot(dx, dy);
-          const a = Math.atan2(dy, dx);
-          const i = (y * size + x) * 4;
-          if (r > 1) {
-            img.data[i + 3] = 0;
-            continue;
-          }
-          const fiber = 0.5 + 0.5 * Math.sin(a * 28.0 + r * 18.0) * Math.sin(a * 9.0 - r * 11.0);
-          const ring = 0.55 + 0.45 * Math.sin(r * 42.0);
-          let cr, cg, cb;
-          if (r < 0.28) {
-            cr = 8; cg = 7; cb = 6;
-          } else {
-            const t = (r - 0.28) / 0.72;
-            cr = 62 + fiber * 48 + (1 - t) * 18;
-            cg = 38 + fiber * 28 + ring * 8;
-            cb = 22 + fiber * 12;
-            if (r > 0.86) {
-              const k = (r - 0.86) / 0.14;
-              cr *= 1 - k * 0.72;
-              cg *= 1 - k * 0.72;
-              cb *= 1 - k * 0.72;
-            }
-          }
-          img.data[i] = cr;
-          img.data[i + 1] = cg;
-          img.data[i + 2] = cb;
-          img.data[i + 3] = 255;
-        }
-      }
-      g.putImageData(img, 0, 0);
-      const tex = new THREE.CanvasTexture(c);
-      tex.colorSpace = THREE.SRGBColorSpace;
-      tex.anisotropy = 4;
-      return tex;
-    }
-
-    function makeEyeball(side) {
-      const group = new THREE.Group();
-      const gazePivot = new THREE.Group();
-      group.name = side === "L" ? "eye-left" : "eye-right";
-      group.add(gazePivot);
-
-      const scleraMat = new THREE.MeshPhysicalMaterial({
-        color: 0x7a6e62,
-        roughness: 0.48,
-        metalness: 0.0,
-        clearcoat: 0.12,
-        clearcoatRoughness: 0.32,
-        envMapIntensity: 0.35,
-        sheen: 0.12,
-        sheenColor: new THREE.Color(0xf0e4d4),
-      });
-      scleraMat.onBeforeCompile = (shader) => {
-        shader.uniforms.uEyeRadius = { value: EYE_RADIUS };
-        shader.vertexShader = shader.vertexShader
-          .replace("#include <common>", "#include <common>\nvarying vec3 vEyeLocal;")
-          .replace("#include <begin_vertex>", "#include <begin_vertex>\nvEyeLocal = position;");
-        shader.fragmentShader = shader.fragmentShader
-          .replace("#include <common>", "#include <common>\nvarying vec3 vEyeLocal;\nuniform float uEyeRadius;")
-          .replace(
-            "#include <color_fragment>",
-            `#include <color_fragment>
-             float lidH = vEyeLocal.y / max(uEyeRadius, 0.0001);
-             float lidShadow = smoothstep(0.18, 0.78, lidH);
-             diffuseColor.rgb *= mix(1.0, 0.28, lidShadow);`
-          );
-      };
-      scleraMat.customProgramCacheKey = () => "sclera-lid-shadow";
-
-      const sclera = new THREE.Mesh(
-        new THREE.SphereGeometry(EYE_RADIUS, 48, 32),
-        scleraMat
-      );
-      gazePivot.add(sclera);
-
-      const iris = new THREE.Mesh(
-        new THREE.CircleGeometry(EYE_RADIUS * 0.50, 48),
-        new THREE.MeshPhysicalMaterial({
-          map: irisTexture(),
-          roughness: 0.22,
-          metalness: 0.04,
-          clearcoat: 0.7,
-          clearcoatRoughness: 0.08,
-        })
-      );
-      iris.position.z = EYE_RADIUS * 0.992;
-      gazePivot.add(iris);
-
-      const pupil = new THREE.Mesh(
-        new THREE.CircleGeometry(EYE_RADIUS * 0.20, 32),
-        new THREE.MeshBasicMaterial({ color: 0x050403 })
-      );
-      pupil.position.z = EYE_RADIUS * 1.002;
-      gazePivot.add(pupil);
-
-      const cornea = new THREE.Mesh(
-        new THREE.SphereGeometry(EYE_RADIUS * 1.028, 48, 32),
-        new THREE.MeshPhysicalMaterial({
-          color: 0xf4efe8,
-          roughness: 0.06,
-          metalness: 0.0,
-          transparent: true,
-          opacity: 0.07,
-          clearcoat: 0.85,
-          clearcoatRoughness: 0.04,
-          envMapIntensity: 0.9,
-          depthWrite: false,
-        })
-      );
-      gazePivot.add(cornea);
-
-      const catchlight = new THREE.Mesh(
-        new THREE.SphereGeometry(EYE_RADIUS * 0.07, 12, 10),
-        new THREE.MeshBasicMaterial({ color: 0xfff8ee })
-      );
-      catchlight.position.set(EYE_RADIUS * 0.20, EYE_RADIUS * 0.24, EYE_RADIUS * 1.01);
-      gazePivot.add(catchlight);
-
-      const glow = new THREE.Mesh(
-        new THREE.SphereGeometry(EYE_RADIUS * 0.92, 40, 28),
-        new THREE.ShaderMaterial({
-          uniforms: {
-            uCore: { value: new THREE.Color("#fff4d2") },
-            uEdge: { value: new THREE.Color("#e8b86a") },
-          },
-          transparent: true,
-          depthWrite: true,
-          vertexShader: `
-            varying vec3 vN;
-            varying vec3 vV;
-            void main() {
-              vec4 world = modelMatrix * vec4(position, 1.0);
-              vN = normalize(mat3(modelMatrix) * normal);
-              vV = cameraPosition - world.xyz;
-              gl_Position = projectionMatrix * viewMatrix * world;
-            }
-          `,
-          fragmentShader: `
-            uniform vec3 uCore;
-            uniform vec3 uEdge;
-            varying vec3 vN;
-            varying vec3 vV;
-            void main() {
-              float facing = max(dot(normalize(vN), normalize(vV)), 0.0);
-              float core = pow(facing, 1.35);
-              vec3 col = mix(uEdge, uCore, core);
-              float alpha = smoothstep(0.02, 0.28, facing);
-              gl_FragColor = vec4(col * (0.72 + 0.55 * core), alpha);
-            }
-          `,
-        })
-      );
-      glow.material.toneMapped = false;
-      glow.visible = false;
-      gazePivot.add(glow);
-
-      const halo = new THREE.Mesh(
-        new THREE.SphereGeometry(EYE_RADIUS * 1.16, 24, 16),
-        new THREE.MeshBasicMaterial({
-          color: 0xffe2a4,
-          transparent: true,
-          opacity: 0.12,
-          depthWrite: false,
-          blending: THREE.AdditiveBlending,
-        })
-      );
-      halo.visible = false;
-      gazePivot.add(halo);
-
-      const lidMat = new THREE.MeshStandardMaterial({
-        color: 0x8a7062,
-        roughness: 0.74,
-        metalness: 0.0,
-      });
-      const upperLid = new THREE.Mesh(
-        new THREE.SphereGeometry(EYE_RADIUS * 1.14, 28, 18),
-        lidMat
-      );
-      const lowerLid = new THREE.Mesh(
-        new THREE.SphereGeometry(EYE_RADIUS * 1.08, 24, 14),
-        lidMat
-      );
-      upperLid.visible = false;
-      lowerLid.visible = false;
-      group.add(upperLid, lowerLid);
-
-      group.userData = {
-        sclera, iris, pupil, cornea, catchlight, glow, halo, upperLid, lowerLid, gazePivot,
-        rest: new THREE.Vector3(),
-      };
-      return group;
-    }
-
-    function placeEyes(parent) {
-      headRig = new THREE.Group();
-      eyeRig = headRig;
-      const left = makeEyeball("L");
-      const right = makeEyeball("R");
-
-      // Lowered and recessed so the globes sit behind the brow ridge.
-      const cap = -0.00085;
-      left.userData.rest.set(EYE_L.x + 0.0012, EYE_L.y, EYE_L.z + cap + 0.0007 - EYE_RADIUS);
-      right.userData.rest.set(EYE_R.x, EYE_R.y, EYE_R.z + cap - EYE_RADIUS);
-      left.position.copy(left.userData.rest);
-      right.position.copy(right.userData.rest);
-      headRig.add(left, right);
-      parent.add(headRig);
-      applyEyeMode();
-    }
-
-    function applyEyeMode() {
-      if (!eyeRig) return;
-      const light = state.eyes === "light";
-      eyeRig.children.forEach((eye) => {
-        const u = eye.userData;
-        u.sclera.visible = !light;
-        u.iris.visible = !light;
-        u.pupil.visible = !light;
-        u.cornea.visible = !light;
-        u.catchlight.visible = !light;
-        u.glow.visible = light;
-        u.halo.visible = light;
-        u.upperLid.visible = blink.amount > 0.02;
-        u.lowerLid.visible = blink.amount > 0.02;
-      });
-      if (bloomPass) {
-        bloomPass.strength = light ? 0.26 : 0.05;
-        bloomPass.threshold = light ? 0.82 : 0.94;
-        bloomPass.radius = light ? 0.42 : 0.2;
-      }
+      const faceKey = new THREE.PointLight(0xfff1dc, 0.42, 1.6, 2);
+      faceKey.position.set(0.1, 1.82, 0.55);
+      scene.add(faceKey);
     }
 
     function makeObsidianMaterial() {
-      const mat = new THREE.ShaderMaterial({
-        uniforms: {
-          uColor: { value: new THREE.Color("#05060c") },
-          uRim: { value: new THREE.Color("#c5dcff") },
-          uKeyDir: { value: new THREE.Vector3(0.42, 0.78, 0.46).normalize() },
-          uRimDir: { value: new THREE.Vector3(-0.15, 0.55, -0.82).normalize() },
-          uAlive: aliveUniforms.uAlive,
-          uBreath: aliveUniforms.uBreath,
-          uSway: aliveUniforms.uSway,
-          uHeadYaw: aliveUniforms.uHeadYaw,
-          uHeadPitch: aliveUniforms.uHeadPitch,
-          uHeadRoll: aliveUniforms.uHeadRoll,
-          uHemPhase: aliveUniforms.uHemPhase,
-          uLift: aliveUniforms.uLift,
-          uScale: aliveUniforms.uScale,
-          uNeck: aliveUniforms.uNeck,
-        },
-        vertexShader: ALIVE_PARS + `
-          varying vec3 vNormalW;
-          varying vec3 vViewW;
-          void main() {
-            vec3 posed = deformAlive(position);
-            vec3 n = deformAliveNormal(normal, position);
-            vec4 world = modelMatrix * vec4(posed, 1.0);
-            vNormalW = normalize(mat3(modelMatrix) * n);
-            vViewW = cameraPosition - world.xyz;
-            gl_Position = projectionMatrix * viewMatrix * world;
-          }
-        `,
-        fragmentShader: `
-          uniform vec3 uColor;
-          uniform vec3 uRim;
-          uniform vec3 uKeyDir;
-          uniform vec3 uRimDir;
-          varying vec3 vNormalW;
-          varying vec3 vViewW;
-          void main() {
-            vec3 N = normalize(vNormalW);
-            vec3 V = normalize(vViewW);
-            float ndl = max(dot(N, uKeyDir), 0.0);
-            float rimLight = max(dot(N, uRimDir), 0.0);
-            float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.15);
-            float spec = pow(max(dot(reflect(-uKeyDir, N), V), 0.0), 64.0);
-            vec3 col = uColor * (0.22 + 0.62 * ndl);
-            col += vec3(0.55, 0.62, 0.74) * rimLight * 0.08;
-            col += vec3(0.85, 0.90, 1.0) * spec * 0.42;
-            col += uRim * fresnel * 0.95;
-            gl_FragColor = vec4(col, 1.0);
-          }
-        `,
+      const mat = new THREE.MeshPhysicalMaterial({
+        color: 0x07090e,
+        roughness: 0.64,
+        metalness: 0.0,
+        clearcoat: 0.16,
+        clearcoatRoughness: 0.38,
+        envMapIntensity: 0.03,
+        reflectivity: 0.06,
       });
-      mat.toneMapped = false;
+      mat.onBeforeCompile = (shader) => {
+        shader.uniforms.uRimColor = { value: new THREE.Color("#b7cce0") };
+        shader.uniforms.uRimPower = { value: 3.4 };
+        shader.uniforms.uRimStrength = { value: 0.42 };
+        shader.fragmentShader = shader.fragmentShader
+          .replace(
+            "#include <common>",
+            `#include <common>
+             uniform vec3 uRimColor;
+             uniform float uRimPower;
+             uniform float uRimStrength;`
+          )
+          .replace(
+            "#include <opaque_fragment>",
+            `float rim = pow(1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0), uRimPower);
+             outgoingLight += uRimColor * rim * uRimStrength;
+             #include <opaque_fragment>`
+          );
+      };
+      mat.customProgramCacheKey = () => "obsidian-rim-skin";
       return mat;
     }
 
@@ -892,28 +462,41 @@
         mesh.material = obsidian ? obsidianMat : texturedMats[i];
       });
       if (keyLight && rimLight && fillLight) {
-        keyLight.intensity = obsidian ? 0.72 : 1.85;
-        fillLight.intensity = obsidian ? 0.22 : 0.55;
-        rimLight.intensity = obsidian ? 2.15 : 1.85;
+        keyLight.intensity = obsidian ? 0.62 : 1.95;
+        fillLight.intensity = obsidian ? 0.16 : 0.58;
+        rimLight.intensity = obsidian ? 1.55 : 1.9;
       }
-      renderer.toneMappingExposure = obsidian ? 0.86 : 0.98;
+      renderer.toneMappingExposure = obsidian ? 0.86 : 1.02;
+    }
+
+    function readHeadTarget() {
+      if (headBone) {
+        headBone.getWorldPosition(headWorld);
+        faceTarget.set(headWorld.x, headWorld.y + 0.075, headWorld.z + 0.035);
+      } else {
+        faceTarget.set(0, bodyHeight * 0.9, 0.04);
+      }
+      if ((camera.aspect || 1) < 0.7) faceTarget.y -= 0.1;
+      return faceTarget;
     }
 
     function shotFor(name) {
       const aspect = camera.aspect || 1;
       if (name === "face") {
-        const dist = aspect < 0.7 ? 0.58 : 0.50;
+        const target = readHeadTarget().clone();
+        const mobile = aspect < 0.7;
+        const dist = mobile ? 1.14 : 0.70;
         return {
-          pos: new THREE.Vector3(faceTarget.x, faceTarget.y + 0.012, faceTarget.z + dist),
-          target: faceTarget.clone(),
+          pos: new THREE.Vector3(target.x, target.y + (mobile ? 0.08 : 0.02), target.z + dist),
+          target,
         };
       }
       const mobile = aspect < 0.7;
-      const dist = mobile ? 4.05 : 3.42;
+      const dist = mobile ? 5.15 : 4.35;
       const target = fullTarget.clone();
-      if (mobile) target.y -= 0.10;
+      if (mobile) target.y -= 0.22;
       return {
-        pos: new THREE.Vector3(0.10, target.y + 0.06, dist),
+        pos: new THREE.Vector3(0.08, target.y + 0.02, dist),
         target,
       };
     }
@@ -941,19 +524,46 @@
       return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
     }
 
+    function playClip(name) {
+      const next = actions[name];
+      if (!next) return;
+      if (currentAction === next) {
+        state.clip = name;
+        syncButtons();
+        return;
+      }
+      next.enabled = true;
+      next.setEffectiveTimeScale(1);
+      next.setEffectiveWeight(1);
+      next.play();
+      if (currentAction) currentAction.crossFadeTo(next, 0.35, false);
+      else next.fadeIn(0.2);
+      currentAction = next;
+      state.clip = name;
+      if (state.paused && mixer) mixer.update(0.35);
+      syncButtons();
+    }
+
+    function setPaused(paused) {
+      state.paused = paused;
+      if (mixer) mixer.timeScale = paused ? 0 : 1;
+      syncButtons();
+    }
+
     function syncButtons() {
       document.querySelectorAll("[data-cam]").forEach((btn) => {
         btn.setAttribute("aria-pressed", btn.dataset.cam === state.cam ? "true" : "false");
       });
-      document.querySelectorAll("[data-eyes]").forEach((btn) => {
-        btn.setAttribute("aria-pressed", btn.dataset.eyes === state.eyes ? "true" : "false");
-      });
       document.querySelectorAll("[data-surface]").forEach((btn) => {
         btn.setAttribute("aria-pressed", btn.dataset.surface === state.surface ? "true" : "false");
       });
-      document.querySelectorAll("[data-alive]").forEach((btn) => {
-        btn.setAttribute("aria-pressed", (btn.dataset.alive === "1") === state.alive ? "true" : "false");
+      document.querySelectorAll("[data-clip]").forEach((btn) => {
+        btn.setAttribute("aria-pressed", btn.dataset.clip === state.clip ? "true" : "false");
       });
+      const pauseBtn = document.getElementById("pause-btn");
+      const playBtn = document.getElementById("play-btn");
+      if (pauseBtn) pauseBtn.setAttribute("aria-pressed", state.paused ? "true" : "false");
+      if (playBtn) playBtn.setAttribute("aria-pressed", state.paused ? "false" : "true");
     }
 
     function bindUi() {
@@ -964,13 +574,6 @@
           syncButtons();
         });
       });
-      document.querySelectorAll("[data-eyes]").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          state.eyes = btn.dataset.eyes;
-          applyEyeMode();
-          syncButtons();
-        });
-      });
       document.querySelectorAll("[data-surface]").forEach((btn) => {
         btn.addEventListener("click", () => {
           state.surface = btn.dataset.surface;
@@ -978,18 +581,11 @@
           syncButtons();
         });
       });
-      document.querySelectorAll("[data-alive]").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          state.alive = btn.dataset.alive === "1";
-          syncButtons();
-        });
+      document.querySelectorAll("[data-clip]").forEach((btn) => {
+        btn.addEventListener("click", () => playClip(btn.dataset.clip));
       });
-      window.addEventListener("pointermove", (event) => {
-        pointer.x = event.clientX;
-        pointer.y = event.clientY;
-        pointer.last = performance.now() * 0.001;
-        pointer.seen = true;
-      });
+      document.getElementById("pause-btn")?.addEventListener("click", () => setPaused(true));
+      document.getElementById("play-btn")?.addEventListener("click", () => setPaused(false));
     }
 
     function resize() {
@@ -1008,10 +604,9 @@
       try {
         composer = new EffectComposer(renderer);
         composer.addPass(new RenderPass(scene, camera));
-        bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.08, 0.25, 0.92);
-        composer.addPass(bloomPass);
+        const bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.04, 0.2, 0.94);
+        composer.addPass(bloom);
         composer.addPass(new OutputPass());
-        applyEyeMode();
       } catch (err) {
         console.warn(err);
         usePost = false;
@@ -1033,13 +628,17 @@
       }
     }
 
+    function trackFace(dt) {
+      if (state.cam !== "face" || glide) return;
+      readHeadTarget();
+      const k = 1 - Math.exp(-7 * dt);
+      followDelta.copy(faceTarget).sub(controls.target).multiplyScalar(k);
+      controls.target.add(followDelta);
+      camera.position.add(followDelta);
+    }
+
     async function loadFigure() {
-      if (MeshoptDecoder.useWorkers) {
-        try { MeshoptDecoder.useWorkers(2); } catch (_) {}
-      }
-      await MeshoptDecoder.ready;
       const loader = new GLTFLoader();
-      loader.setMeshoptDecoder(MeshoptDecoder);
       const gltf = await loader.loadAsync("assets/human-3d.glb", (ev) => {
         if (!ev.total) return;
         const p = Math.max(8, Math.min(96, (ev.loaded / ev.total) * 100));
@@ -1050,42 +649,46 @@
       texturedMats = [];
       bodyMeshes = [];
       root.traverse((obj) => {
+        if (obj.isBone && obj.name === "Head") headBone = obj;
         if (!obj.isMesh) return;
-        obj.frustumCulled = true;
-        const src = obj.material;
-        const mat = new THREE.MeshPhysicalMaterial({
-          map: src.map || null,
-          color: 0xffffff,
-          roughness: 0.58,
-          metalness: 0.03,
-          clearcoat: 0.18,
-          clearcoatRoughness: 0.42,
-          envMapIntensity: 0.62,
-        });
+        obj.frustumCulled = false;
+        obj.castShadow = false;
+        const mat = obj.material;
         if (mat.map) {
           mat.map.colorSpace = THREE.SRGBColorSpace;
           mat.map.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
         }
-        attachAliveDeform(mat);
-        obj.material = mat;
+        if (mat.metalnessMap || mat.roughnessMap) {
+          mat.envMapIntensity = 0.72;
+        } else {
+          mat.roughness = 0.58;
+          mat.metalness = 0.04;
+          mat.envMapIntensity = 0.62;
+        }
         bodyMeshes.push(obj);
         texturedMats.push(mat);
       });
 
       figure.add(root);
-      placeEyes(root);
+      figure.updateMatrixWorld(true);
 
       const box = new THREE.Box3().setFromObject(figure);
-      const lift = -box.min.y;
-      figure.position.y += lift;
-      figureLift = lift;
-      aliveUniforms.uLift.value = lift;
-      floorY = 0;
-      bodyHeight = box.max.y - box.min.y;
+      if (Number.isFinite(box.min.y)) figure.position.y -= box.min.y;
+      figure.updateMatrixWorld(true);
+      bodyHeight = Math.max(1.6, box.max.y - box.min.y);
+      fullTarget.set(0, bodyHeight * 0.5, 0);
 
-      const eyeMid = EYE_L.clone().add(EYE_R).multiplyScalar(0.5);
-      faceTarget.set(eyeMid.x, eyeMid.y + lift, eyeMid.z + 0.01);
-      fullTarget.set(eyeMid.x * 0.35, bodyHeight * 0.48, 0);
+      mixer = new THREE.AnimationMixer(root);
+      actions = {};
+      gltf.animations.forEach((clip) => {
+        const action = mixer.clipAction(clip);
+        action.setLoop(THREE.LoopRepeat, Infinity);
+        action.clampWhenFinished = false;
+        actions[clip.name] = action;
+      });
+      playClip(state.clip);
+      mixer.timeScale = state.paused ? 0 : 1;
+      mixer.update(0);
 
       obsidianMat = makeObsidianMaterial();
       applySurfaceMode();
@@ -1103,116 +706,23 @@
     window.addEventListener("orientationchange", () => setTimeout(resize, 80));
 
     const clock = new THREE.Clock();
-    const timeBias = Number(params.get("t")) || 0;
-
-    function updateAlive(time) {
-      const live = state.alive ? 1 : 0;
-      aliveUniforms.uAlive.value = live;
-      aliveUniforms.uBreath.value = live ? breathWave(time) : 0;
-      aliveUniforms.uSway.value = live ? Math.sin(time * 0.55) * 0.0055 + Math.sin(time * 0.23) * 0.0025 : 0;
-      aliveUniforms.uHeadYaw.value = live ? Math.sin(time * 0.37) * 0.028 + Math.sin(time * 0.91) * 0.008 : 0;
-      aliveUniforms.uHeadPitch.value = live ? Math.sin(time * 0.29 + 0.6) * 0.016 : 0;
-      aliveUniforms.uHeadRoll.value = live ? Math.sin(time * 0.33 + 1.2) * 0.012 : 0;
-      aliveUniforms.uHemPhase.value = time * 1.15;
-      aliveUniforms.uLift.value = figureLift;
-    }
-
-    function updateGaze(time, dt) {
-      const now = performance.now() * 0.001;
-      const idle = !pointer.seen || now - pointer.last > 1.45;
-      let targetYaw = 0;
-      let targetPitch = 0;
-      if (!idle) {
-        const nx = (pointer.x / Math.max(window.innerWidth, 1)) * 2 - 1;
-        const ny = -((pointer.y / Math.max(window.innerHeight, 1)) * 2 - 1);
-        targetYaw = THREE.MathUtils.clamp(nx * 0.314, -0.314, 0.314);
-        targetPitch = THREE.MathUtils.clamp(ny * 0.175, -0.175, 0.175);
-      } else if (state.alive) {
-        if (time > gaze.nextShift) {
-          gaze.idleYaw = (Math.random() - 0.5) * 0.16;
-          gaze.idlePitch = (Math.random() - 0.5) * 0.08;
-          gaze.nextShift = time + 2.2 + Math.random() * 2.4;
-        }
-        if (time > gaze.nextSaccade) {
-          gaze.saccadeYaw = (Math.random() - 0.5) * 0.05;
-          gaze.saccadePitch = (Math.random() - 0.5) * 0.03;
-          gaze.saccadeUntil = time + 0.09;
-          gaze.nextSaccade = time + 0.7 + Math.random() * 1.5;
-        }
-        const saccade = time < gaze.saccadeUntil ? 1 : 0;
-        targetYaw = gaze.idleYaw + gaze.saccadeYaw * saccade;
-        targetPitch = gaze.idlePitch + gaze.saccadePitch * saccade;
-      }
-      const k = 1 - Math.exp(-8 * dt);
-      gaze.yaw += (targetYaw - gaze.yaw) * k;
-      gaze.pitch += (targetPitch - gaze.pitch) * k;
-    }
-
-    function updateBlink(time, dt) {
-      if (!state.alive) {
-        blink.amount = 0;
-        blink.closing = false;
-        return;
-      }
-      if (!blink.closing && time > blink.next) {
-        blink.closing = true;
-        blink.t = 0;
-        blink.twice = Math.random() < 0.22;
-      }
-      if (blink.closing) {
-        blink.t += dt;
-        const phase = blink.t < 0.16 ? blink.t / 0.16 : Math.max(0, 1 - (blink.t - 0.16) / 0.18);
-        blink.amount = phase * phase * (3 - 2 * phase);
-        if (blink.t > 0.34) {
-          if (blink.twice) {
-            blink.twice = false;
-            blink.t = 0;
-          } else {
-            blink.closing = false;
-            blink.amount = 0;
-            blink.next = time + 3.2 + Math.random() * 2.8;
-          }
-        }
-      }
-    }
-
-    function updateEyes() {
-      if (!headRig) return;
-      headRig.children.forEach((eye) => {
-        const posed = deformHeadPoint(eye.userData.rest);
-        eye.position.copy(posed);
-        eye.rotation.set(
-          aliveUniforms.uHeadPitch.value,
-          aliveUniforms.uHeadYaw.value,
-          aliveUniforms.uHeadRoll.value
-        );
-        eye.userData.gazePivot.rotation.set(gaze.pitch, gaze.yaw, 0);
-        const shut = blink.amount;
-        const lidsOn = shut > 0.02;
-        eye.userData.upperLid.visible = lidsOn;
-        eye.userData.lowerLid.visible = lidsOn;
-        eye.userData.upperLid.scale.set(1.08, Math.max(0.08, shut * 1.05), 1.08);
-        eye.userData.upperLid.position.set(0, EYE_RADIUS * (1 - shut) * 0.55, EYE_RADIUS * 0.22);
-        eye.userData.lowerLid.scale.set(1.04, Math.max(0.05, shut * 0.55), 1.04);
-        eye.userData.lowerLid.position.set(0, -EYE_RADIUS * (1 - shut * 0.7) * 0.48, EYE_RADIUS * 0.18);
-      });
-    }
-
     function frame() {
       requestAnimationFrame(frame);
       const dt = Math.min(clock.getDelta(), 0.05);
-      const time = clock.elapsedTime + timeBias;
+      if (mixer) mixer.update(dt);
       if (glide) {
         glide.t += dt;
         const k = easeInOut(Math.min(1, glide.t / glide.dur));
+        if (state.cam === "face") {
+          const shot = shotFor("face");
+          glide.toPos.copy(shot.pos);
+          glide.toTarget.copy(shot.target);
+        }
         camera.position.lerpVectors(glide.fromPos, glide.toPos, k);
         controls.target.lerpVectors(glide.fromTarget, glide.toTarget, k);
         if (glide.t >= glide.dur) glide = null;
       }
-      updateAlive(time);
-      updateGaze(time, dt);
-      updateBlink(time, dt);
-      updateEyes();
+      trackFace(dt);
       controls.update();
       renderFrame();
     }
