@@ -70,6 +70,43 @@
       100% { transform: translate(1%, -1%); }
     }
 
+    #scareVideo {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      opacity: 0;
+      z-index: 6;
+      pointer-events: none;
+      background: #000;
+      transform: scale(1.04);
+      transition: opacity 0.35s ease;
+    }
+
+    #scareVideo.show { opacity: 1; }
+
+    #scareVignette {
+      position: fixed;
+      inset: 0;
+      z-index: 7;
+      pointer-events: none;
+      opacity: 0;
+      background:
+        radial-gradient(ellipse at 50% 45%, transparent 42%, rgba(120, 0, 0, 0.18) 72%, rgba(90, 0, 0, 0.55) 100%);
+      transition: opacity 0.35s ease;
+    }
+
+    body.scare-live #scareVignette {
+      opacity: 1;
+      animation: crimsonPulse 1.05s ease-in-out infinite;
+    }
+
+    @keyframes crimsonPulse {
+      0%, 100% { opacity: 0.55; }
+      50% { opacity: 1; }
+    }
+
     #flash, #glitch, #static {
       position: fixed;
       inset: 0;
@@ -209,8 +246,10 @@
 </head>
 <body>
   <canvas id="view"></canvas>
+  <video id="scareVideo" src="./therianthrope-scare.mp4" playsinline webkit-playsinline preload="auto"></video>
   <div class="vignette"></div>
   <div class="grain"></div>
+  <div id="scareVignette"></div>
   <div id="flash"></div>
   <div id="glitch"></div>
   <canvas id="static"></canvas>
@@ -237,6 +276,7 @@
     import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 
     const canvas = document.getElementById("view");
+    const scareVideo = document.getElementById("scareVideo");
     const boot = document.getElementById("boot");
     const unlatchBtn = document.getElementById("unlatch");
     const soundBtn = document.getElementById("sound");
@@ -436,69 +476,6 @@
       }, 256, 256, 2, 6);
     }
 
-    function makeHideMaps() {
-      const size = 512;
-      const albedo = document.createElement("canvas");
-      const bump = document.createElement("canvas");
-      const rough = document.createElement("canvas");
-      albedo.width = bump.width = rough.width = size;
-      albedo.height = bump.height = rough.height = size;
-      const a = albedo.getContext("2d");
-      const b = bump.getContext("2d");
-      const r = rough.getContext("2d");
-      const ia = a.createImageData(size, size);
-      const ib = b.createImageData(size, size);
-      const ir = r.createImageData(size, size);
-      for (let y = 0; y < size; y++) {
-        for (let x = 0; x < size; x++) {
-          const n = fbm(x * 0.035, y * 0.035);
-          const n2 = fbm(x * 0.09 + 12, y * 0.09);
-          const vein = Math.pow(Math.abs(fbm(x * 0.02, y * 0.055 + 4) - 0.5) * 2, 3.2);
-          const wet = Math.pow(fbm(x * 0.015 + 7, y * 0.015), 2.1);
-          const i = (y * size + x) * 4;
-          const bristle = Math.pow(Math.abs(fbm(x * 0.08, y * 0.16 + 2) - 0.5) * 2, 1.6);
-          const ash = 38 + n * 28 + n2 * 14 - vein * 12 - bristle * 10;
-          ia.data[i] = ash + 4;
-          ia.data[i + 1] = ash + 2;
-          ia.data[i + 2] = ash;
-          ia.data[i + 3] = 255;
-          const bumpV = Math.max(0, Math.min(255, 70 + n * 90 + n2 * 50 + bristle * 40));
-          ib.data[i] = ib.data[i + 1] = ib.data[i + 2] = bumpV;
-          ib.data[i + 3] = 255;
-          const roughV = Math.max(22, Math.min(255, 168 - wet * 90 + n * 28 + bristle * 20));
-          ir.data[i] = ir.data[i + 1] = ir.data[i + 2] = roughV;
-          ir.data[i + 3] = 255;
-        }
-      }
-      a.putImageData(ia, 0, 0);
-      b.putImageData(ib, 0, 0);
-      r.putImageData(ir, 0, 0);
-      a.strokeStyle = "rgba(18, 16, 16, 0.45)";
-      a.lineWidth = 1.1;
-      for (let i = 0; i < 48; i++) {
-        a.beginPath();
-        let x = hash(i * 3.3) * size;
-        let y = hash(i * 7.1) * size;
-        a.moveTo(x, y);
-        for (let k = 0; k < 10; k++) {
-          x += (hash(i * 11 + k) - 0.5) * 36;
-          y += 10 + hash(i * 13 + k) * 18;
-          a.lineTo(x, y);
-        }
-        a.stroke();
-      }
-      const map = new THREE.CanvasTexture(albedo);
-      map.colorSpace = THREE.SRGBColorSpace;
-      map.wrapS = map.wrapT = THREE.RepeatWrapping;
-      map.repeat.set(2.2, 2.2);
-      const bumpMap = new THREE.CanvasTexture(bump);
-      bumpMap.wrapS = bumpMap.wrapT = THREE.RepeatWrapping;
-      bumpMap.repeat.set(2.2, 2.2);
-      const roughnessMap = new THREE.CanvasTexture(rough);
-      roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping;
-      roughnessMap.repeat.set(2.2, 2.2);
-      return { map, bumpMap, roughnessMap };
-    }
 
     const wallTex = makeConcrete({ base: [108, 128, 146], stain: [42, 38, 34], seed: 2.2, rx: 1.4, ry: 2.2 });
     const ceilTex = makeConcrete({ base: [72, 84, 98], stain: [28, 26, 24], seed: 5.5, rx: 1.6, ry: 3.2 });
@@ -507,7 +484,6 @@
     const doorTex = makeMetal({ seed: 3.3, steel: [92, 108, 122], rust: 0.62, rustCol: [148, 72, 32] });
     const doorInnerTex = makeMetal({ seed: 7.8, steel: [110, 78, 48], rust: 0.88, rustCol: [168, 78, 28] });
     const pipeTex = makePipeTex();
-    const hide = makeHideMaps();
 
     const wallMat = new THREE.MeshStandardMaterial({ map: wallTex, roughness: 0.86, metalness: 0.04, color: 0xc5d4e0 });
     const ceilMat = new THREE.MeshStandardMaterial({ map: ceilTex, roughness: 0.9, metalness: 0.03, color: 0xa8b6c4 });
@@ -520,37 +496,6 @@
     const darkMetal = new THREE.MeshStandardMaterial({ map: pipeTex, roughness: 0.42, metalness: 0.72, color: 0x8a7a6c });
     const blackVoid = new THREE.MeshBasicMaterial({ color: 0x000000 });
     const fixtureMat = new THREE.MeshStandardMaterial({ color: 0x1a1e24, roughness: 0.4, metalness: 0.7 });
-    const hideMat = new THREE.MeshPhysicalMaterial({
-      map: hide.map,
-      bumpMap: hide.bumpMap,
-      bumpScale: 0.07,
-      roughnessMap: hide.roughnessMap,
-      roughness: 0.74,
-      metalness: 0.02,
-      clearcoat: 0.08,
-      clearcoatRoughness: 0.7,
-      color: 0x7a756f,
-      sheen: 0.18,
-      sheenColor: new THREE.Color(0x3a2220)
-    });
-    const sinewMat = new THREE.MeshPhysicalMaterial({
-      color: 0x4a2428,
-      roughness: 0.38,
-      metalness: 0.08,
-      clearcoat: 0.45,
-      clearcoatRoughness: 0.3
-    });
-    const boneMat = new THREE.MeshStandardMaterial({ color: 0x8d8478, roughness: 0.55, metalness: 0.06 });
-    const clawMat = new THREE.MeshStandardMaterial({ color: 0x1a1614, roughness: 0.28, metalness: 0.22 });
-    const toothMat = new THREE.MeshStandardMaterial({ color: 0xe6dcc8, roughness: 0.24, metalness: 0.04 });
-    const socketMat = new THREE.MeshStandardMaterial({ color: 0x050404, roughness: 0.92, metalness: 0.0 });
-    const furMat = new THREE.MeshStandardMaterial({ color: 0x2a2826, roughness: 0.82, metalness: 0.02 });
-    const eyeMat = new THREE.MeshStandardMaterial({
-      color: 0x3a1808,
-      emissive: 0xff6a22,
-      emissiveIntensity: 3.2,
-      roughness: 0.25
-    });
 
     const corridorLen = CORRIDOR_NEAR - DOOR_Z;
     const corridorMidZ = (CORRIDOR_NEAR + DOOR_Z) * 0.5;
@@ -777,171 +722,15 @@
     }));
     scene.add(burst);
 
-    function displaceGeo(geo, amp, freq, seed) {
-      const pos = geo.attributes.position;
-      const v = new THREE.Vector3();
-      const nrm = new THREE.Vector3();
-      geo.computeVertexNormals();
-      const normals = geo.attributes.normal;
-      for (let i = 0; i < pos.count; i++) {
-        v.fromBufferAttribute(pos, i);
-        nrm.fromBufferAttribute(normals, i);
-        const n = fbm(v.x * freq + seed, v.y * freq + v.z * freq * 0.7);
-        const n2 = fbm(v.y * freq * 1.7 + seed, v.z * freq * 1.3);
-        v.addScaledVector(nrm, (n - 0.48) * amp + (n2 - 0.5) * amp * 0.35);
-        pos.setXYZ(i, v.x, v.y, v.z);
-      }
-      geo.computeVertexNormals();
-      return geo;
-    }
 
-    function hideMesh(geo, mat) {
-      const m = new THREE.Mesh(geo, mat || hideMat);
-      m.castShadow = true;
-      m.receiveShadow = true;
-      return m;
-    }
-
-    const beast = new THREE.Group();
-    scene.add(beast);
-    let beastReady = false;
-    let beastMat = null;
-    const eyeGlints = [];
-
-    const BEAST_HOME = { x: 0, y: 0.0, z: DOOR_Z - 2.35 };
-    const BEAST_FACE = { x: 0.05, y: -0.08, z: 2.82 };
-
-    function samplePixel(data, w, h, u, v) {
-      const x = Math.max(0, Math.min(w - 1, Math.floor(u * (w - 1))));
-      const y = Math.max(0, Math.min(h - 1, Math.floor((1 - v) * (h - 1))));
-      const i = (y * w + x) * 4;
-      return { r: data[i], g: data[i + 1], b: data[i + 2], a: data[i + 3] / 255 };
-    }
-
-    function buildRelief(texture) {
-      const image = texture.image;
-      const canvas = document.createElement("canvas");
-      canvas.width = image.width;
-      canvas.height = image.height;
-      const ctx = canvas.getContext("2d");
-      ctx.drawImage(image, 0, 0);
-      const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
-
-      const aspect = image.width / image.height;
-      const height = 2.78;
-      const width = height * aspect;
-      const geo = new THREE.PlaneGeometry(width, height, 96, 116);
-      const pos = geo.attributes.position;
-      const uv = geo.attributes.uv;
-      const depths = new Float32Array(pos.count);
-      for (let i = 0; i < pos.count; i++) {
-        const u = uv.getX(i);
-        const v = uv.getY(i);
-        const px = samplePixel(pixels, canvas.width, canvas.height, u, v);
-        if (px.a < 0.28) {
-          depths[i] = 0;
-          continue;
-        }
-        const luma = (0.2126 * px.r + 0.7152 * px.g + 0.0722 * px.b) / 255;
-        const snout = Math.exp(-((u - 0.50) * (u - 0.50) * 11 + (v - 0.57) * (v - 0.57) * 13));
-        const claw = Math.exp(-((u - 0.20) * (u - 0.20) * 18 + (v - 0.27) * (v - 0.27) * 14));
-        depths[i] = px.a * (Math.pow(luma, 0.7) * 0.08 + snout * 0.11 + claw * 0.14);
-      }
-      const cols = 97;
-      const rows = 117;
-      for (let i = 0; i < pos.count; i++) {
-        const c = i % cols;
-        const r = Math.floor(i / cols);
-        let sum = 0;
-        let n = 0;
-        for (let oy = -1; oy <= 1; oy++) {
-          for (let ox = -1; ox <= 1; ox++) {
-            const nc = c + ox;
-            const nr = r + oy;
-            if (nc < 0 || nr < 0 || nc >= cols || nr >= rows) continue;
-            sum += depths[nr * cols + nc];
-            n++;
-          }
-        }
-        pos.setZ(i, sum / n);
-      }
-      geo.computeVertexNormals();
-
-      beastMat = new THREE.MeshStandardMaterial({
-        map: texture,
-        emissiveMap: texture,
-        emissive: new THREE.Color(0x241814),
-        emissiveIntensity: 0.28,
-        transparent: true,
-        alphaTest: 0.22,
-        roughness: 0.7,
-        metalness: 0.04,
-        side: THREE.FrontSide,
-        depthWrite: true
-      });
-      const mesh = new THREE.Mesh(geo, beastMat);
-      mesh.position.set(0, 1.42, 0);
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      beast.add(mesh);
-
-      const eyeMatLocal = new THREE.MeshBasicMaterial({
-        color: 0xffb24a,
-        transparent: true,
-        opacity: 0.0,
-        depthWrite: false
-      });
-      [[-0.07, 1.78, 0.28], [0.08, 1.78, 0.28]].forEach((p) => {
-        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.028, 10, 8), eyeMatLocal.clone());
-        eye.position.set(p[0], p[1], p[2]);
-        beast.add(eye);
-        eyeGlints.push(eye);
-      });
-
-      beast.userData.mesh = mesh;
-      beastReady = true;
-      setBeastPose(0, 0, 0);
-    }
-
-    new THREE.TextureLoader().load(
-      "./therianthrope.png",
-      (texture) => {
-        texture.colorSpace = THREE.SRGBColorSpace;
-        texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-        buildRelief(texture);
-      },
-      undefined,
-      (err) => {
-        console.error("Failed to load therianthrope texture", err);
-      }
-    );
-
-    function setBeastPose(lunge, jawOpen, slash) {
-      const u = lunge;
-      const sway = Math.sin(u * Math.PI) * 0.07;
-      beast.position.set(
-        THREE.MathUtils.lerp(BEAST_HOME.x, BEAST_FACE.x, u) + sway * 0.35,
-        THREE.MathUtils.lerp(BEAST_HOME.y, BEAST_FACE.y, u) + Math.sin(u * Math.PI) * 0.08,
-        THREE.MathUtils.lerp(BEAST_HOME.z, BEAST_FACE.z, u)
-      );
-      beast.rotation.x = THREE.MathUtils.lerp(0.08, -0.02, u);
-      beast.rotation.y = Math.sin(u * 7.5) * 0.05 * u;
-      beast.rotation.z = sway;
-      const scale = THREE.MathUtils.lerp(0.74, 1.02, u);
-      beast.scale.setScalar(scale);
-
-      const lurking = u < 0.12;
-      if (beastMat) {
-        beastMat.opacity = lurking ? 0.42 : 1;
-        beastMat.emissiveIntensity = lurking ? 0.06 : 0.26 + slash * 0.12;
-        beastMat.color.set(lurking ? 0x6a6662 : 0xffffff);
-      }
-      eyeGlints.forEach((eye) => {
-        eye.material.opacity = lurking ? 0.85 : 0;
-        eye.visible = lurking;
-      });
-    }
-    setBeastPose(0, 0, 0);
+    let corridorReady = false;
+    let videoReady = false;
+    scareVideo.muted = true;
+    scareVideo.addEventListener("loadeddata", () => { videoReady = true; });
+    scareVideo.addEventListener("error", () => {
+      console.error("Failed to load therianthrope scare video");
+    });
+    scareVideo.load();
 
     let yaw = 0;
     let pitch = 0;
@@ -1230,9 +1019,16 @@
 
     soundBtn.addEventListener("click", (e) => {
       e.stopPropagation();
-      userMuted = audio.enabled;
-      setSound(!audio.enabled);
+      userMuted = !userMuted;
+      scareVideo.muted = userMuted;
+      setSound(!userMuted);
     });
+
+    function updateMuteUi() {
+      const on = !userMuted && (audio.enabled || scarePhase === "video" || scarePhase === "arming");
+      soundBtn.setAttribute("aria-pressed", on ? "true" : "false");
+      soundBtn.setAttribute("aria-label", on ? "Sound on" : "Sound off");
+    }
 
     function burstSteam() {
       const pos = burst.geometry.attributes.position.array;
@@ -1262,20 +1058,50 @@
       staticCanvas.style.opacity = "0";
       scareKey.intensity = 0;
       scareRim.intensity = 0;
-      setBeastPose(0, 0.12, 0);
+      scareVideo.pause();
+      scareVideo.classList.remove("show");
+      scareVideo.style.transform = "scale(1.04)";
+      document.body.classList.remove("scare-live");
       unlatchBtn.disabled = false;
       unlatchBtn.textContent = "Unlatch Doors";
     }
 
+    function finishScare() {
+      scareVideo.classList.remove("show");
+      document.body.classList.remove("scare-live");
+      scareVideo.style.transform = "scale(1.04)";
+      scarePhase = "done";
+      doorOpen = 0;
+      unlatchBtn.disabled = false;
+      unlatchBtn.textContent = "Reset / Replay";
+      ceilingLights.forEach((l) => { l.color.set(0xc5d8ea); l.intensity = 2.35; });
+      ceilingGlows.forEach((g) => { g.material.emissive.set(0x9bb4c8); g.material.emissiveIntensity = 0.72; });
+    }
+
+    scareVideo.addEventListener("ended", finishScare);
+
     function startScare() {
-      if (!beastReady) return;
+      scareVideo.muted = userMuted;
+      try { scareVideo.currentTime = 0; } catch (err) {}
+      const playAttempt = scareVideo.play();
+      if (playAttempt && playAttempt.catch) {
+        playAttempt.catch((err) => console.error("Scare video play failed", err));
+      }
       if (!userMuted) setSound(true);
-      scarePhase = "crack";
+      scarePhase = "arming";
       scareStart = performance.now();
       unlatchBtn.disabled = true;
       playUnlatch();
-      playTensionRise();
       burstSteam();
+      flashEl.style.opacity = "0.55";
+      yaw = 0;
+      pitch = 0;
+      requestAnimationFrame(() => {
+        scareVideo.classList.add("show");
+        document.body.classList.add("scare-live");
+        scarePhase = "video";
+      });
+      updateMuteUi();
     }
 
     unlatchBtn.addEventListener("click", (e) => {
@@ -1286,6 +1112,13 @@
         resetScene();
         startScare();
       }
+    });
+
+    window.addEventListener("pointermove", (e) => {
+      if (scarePhase !== "video" && scarePhase !== "arming") return;
+      const nx = (e.clientX / window.innerWidth - 0.5) * 2;
+      const ny = (e.clientY / window.innerHeight - 0.5) * 2;
+      scareVideo.style.transform = "scale(1.04) translate(" + (nx * -10).toFixed(2) + "px, " + (ny * -8).toFixed(2) + "px)";
     });
 
     function resize() {
@@ -1336,91 +1169,17 @@
     }
 
     function updateScare(now) {
-      if (scarePhase === "idle" || scarePhase === "done" || scarePhase === "hold") return;
+      if (scarePhase !== "arming" && scarePhase !== "video") return;
       const t = (now - scareStart) / 1000;
-
-      if (scarePhase === "crack") {
-        doorOpen = Math.min(0.15, t / 0.22 * 0.15);
-        setBeastPose(0.05 + Math.sin(t * 9) * 0.01, 0, 0);
-        const flicker = (Math.sin(t * 62) > 0.15 ? 1 : 0.08) * (0.4 + Math.random() * 0.6);
-        ceilingLights.forEach((l) => { l.intensity = 2.35 * flicker; });
-        ceilingGlows.forEach((g) => { g.material.emissiveIntensity = 0.72 * flicker; });
-        const strobe = Math.sin(t * 28) > 0 ? 1 : 0.15;
-        lampLight.intensity = 5.5 * strobe;
-        lampSpot.intensity = 7.2 * strobe;
-        if (t >= 0.7) {
-          scarePhase = "lunge";
-          playJumpScare();
-          shake = 1;
-          fovKick = 1;
-          flashEl.style.opacity = "0.85";
-        }
-      }
-
-      if (scarePhase === "lunge") {
-        const u = Math.min(1, (t - 0.7) / 0.12);
-        doorOpen = 0.15 + easeOutCubic(u) * 0.85;
-        const lunge = easeInCubic(Math.min(1, (t - 0.7) / 0.48));
-        const jaw = Math.min(1, Math.max(0, (t - 0.82) / 0.28));
-        const slash = Math.min(1, Math.max(0, (t - 0.74) / 0.32));
-        setBeastPose(lunge, 0.15 + jaw * 0.85, slash);
-        const strobe = Math.sin(t * 48) > 0 ? 1 : 0.12;
-        ceilingLights.forEach((l, i) => {
-          l.color.set(i % 2 ? 0xffd0d0 : 0xffffff);
-          l.intensity = (strobe ? 6.5 : 0.2);
-        });
-        ceilingGlows.forEach((g) => {
-          g.material.emissive.set(strobe ? 0xffe8e8 : 0x220808);
-          g.material.emissiveIntensity = strobe ? 2.4 : 0.1;
-        });
-        scareKey.intensity = 4.2 + strobe * 2.4;
-        scareRim.intensity = 2.8;
-        scareKey.position.set(beast.position.x, 1.7, beast.position.z + 1.15);
-        if (beastMat) {
-          beastMat.color.set(strobe > 0.5 ? 0xfff4f0 : 0xff8a78);
-          beastMat.emissiveIntensity = strobe > 0.5 ? 0.42 : 0.18;
-        }
-        flashEl.style.opacity = String(Math.max(0, 0.85 - (t - 0.7) * 3.2));
-        shake = Math.max(0.15, 1 - (t - 0.7) * 1.4);
-        fovKick = Math.max(0, 1 - (t - 0.7) * 1.8);
-        if (t >= 1.22) {
-          scarePhase = "glitch";
-          glitchAmt = 1;
-        }
-      }
-
-      if (scarePhase === "glitch") {
-        doorOpen = 1;
-        setBeastPose(1, 1, 1);
-        glitchAmt = Math.max(0, 1 - (t - 1.22) / 0.32);
-        glitchEl.style.opacity = String(glitchAmt);
-        drawStatic(glitchAmt);
-        flashEl.style.opacity = t < 1.3 ? "0.55" : "0";
-        shake = 0.35 * glitchAmt;
-        if (t >= 1.54) {
-          scarePhase = "aftermath";
-          playAftermathBreath();
-          glitchEl.style.opacity = "0";
-          staticCanvas.style.opacity = "0";
-        }
-      }
-
-      if (scarePhase === "aftermath") {
-        doorOpen = 1;
-        const recede = Math.min(1, (t - 1.54) / 0.7);
-        const breath = THREE.MathUtils.lerp(1, 0.42, recede) + Math.sin((t - 1.54) * 7.5) * 0.03;
-        setBeastPose(breath, 0.45 + Math.sin((t - 1.54) * 7.5) * 0.18, 0.55);
-        scareKey.intensity = 1.6;
-        scareRim.intensity = 1.1;
-        ceilingLights.forEach((l) => { l.intensity = 0.35 + Math.random() * 0.25; });
-        if (t >= 3.3) {
-          scarePhase = "done";
-          unlatchBtn.disabled = false;
-          unlatchBtn.textContent = "Reset / Replay";
-          ceilingLights.forEach((l) => { l.color.set(0xc5d8ea); l.intensity = 2.35; });
-          ceilingGlows.forEach((g) => { g.material.emissive.set(0x9bb4c8); g.material.emissiveIntensity = 0.72; });
-        }
-      }
+      doorOpen = 0.03 + Math.abs(Math.sin(t * 36)) * 0.035;
+      const strobe = Math.sin(t * 22) > 0 ? 1 : 0.25;
+      lampLight.intensity = 6.4 * strobe;
+      lampSpot.intensity = 8.2 * strobe;
+      lampGlow.material.emissiveIntensity = 2.2 + strobe * 1.8;
+      scareKey.intensity = 2.4 * strobe;
+      flashEl.style.opacity = String(Math.max(0, 0.55 - t * 1.4));
+      shake = Math.max(0.08, 0.45 - t * 0.4);
+      if (scareVideo.ended) finishScare();
     }
 
     function animate() {
@@ -1453,10 +1212,14 @@
         camBase.y + breathY + pitch * 0.15 + sy,
         camBase.z + driftZ
       );
+      if (scarePhase === "arming" || scarePhase === "video") {
+        yaw *= 0.82;
+        pitch *= 0.82;
+      }
       camera.lookAt(
         lookBase.x + yaw * 1.8 + sx * 0.4,
-        (scarePhase === "lunge" || scarePhase === "glitch" || scarePhase === "aftermath" || scarePhase === "hold" ? beast.position.y + 1.48 : lookBase.y) + pitch * 1.4 + sy * 0.3,
-        scarePhase === "lunge" || scarePhase === "glitch" || scarePhase === "aftermath" || scarePhase === "hold" ? beast.position.z + 0.32 : lookBase.z
+        lookBase.y + pitch * 1.4 + sy * 0.3,
+        lookBase.z
       );
       camera.fov = baseFov + fovKick * 14;
       camera.updateProjectionMatrix();
@@ -1488,8 +1251,9 @@
     }
 
     animate();
+    corridorReady = true;
     const bootWait = setInterval(() => {
-      if (!beastReady) return;
+      if (!corridorReady) return;
       clearInterval(bootWait);
       boot.classList.add("gone");
       setTimeout(() => boot.remove(), 800);
@@ -1498,34 +1262,16 @@
     window.__corridor = {
       getDoorOpen: () => doorOpen,
       unlatch: () => unlatchBtn.click(),
-      isReady: () => beastReady,
+      isReady: () => corridorReady,
+      videoReady: () => videoReady || scareVideo.readyState >= 2,
       scare: () => ({
         phase: scarePhase,
         t: scarePhase === "idle" ? 0 : (performance.now() - scareStart) / 1000,
-        beastZ: beast.position.z,
-        jaw: 0,
+        videoTime: scareVideo.currentTime,
+        videoPaused: scareVideo.paused,
+        videoOpacity: getComputedStyle(scareVideo).opacity,
         button: unlatchBtn.textContent
-      }),
-      holdLunge: (u) => {
-        scarePhase = "hold";
-        doorOpen = 1;
-        const p = Math.max(0, Math.min(1, u == null ? 0.84 : u));
-        setBeastPose(p, 0.35 + p * 0.65, Math.min(1, 0.45 + p * 0.7));
-        scareKey.intensity = 3.6;
-        scareRim.intensity = 2.2;
-        scareKey.position.set(0.1, 1.65, beast.position.z + 1.2);
-        if (beastMat) {
-          beastMat.opacity = 1;
-          beastMat.color.set(0xffffff);
-          beastMat.emissiveIntensity = 0.34;
-        }
-        eyeGlints.forEach((eye) => { eye.visible = false; });
-        ceilingLights.forEach((l) => { l.intensity = 2.2; l.color.set(0xffe8e8); });
-        amb.intensity = 0.48;
-        hemi.intensity = 0.7;
-        leftDoor.rotation.y = -1.18;
-        rightDoor.rotation.y = 1.18;
-      }
+      })
     };
   </script>
 </body>
