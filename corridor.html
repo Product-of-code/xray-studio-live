@@ -802,270 +802,146 @@
       return m;
     }
 
-    function makeBeast() {
-      const root = new THREE.Group();
-      const body = new THREE.Group();
-      root.add(body);
+    const beast = new THREE.Group();
+    scene.add(beast);
+    let beastReady = false;
+    let beastMat = null;
+    const eyeGlints = [];
 
-      const pelvis = hideMesh(displaceGeo(new THREE.SphereGeometry(0.38, 22, 16), 0.06, 2.8, 1.2));
-      pelvis.scale.set(1.35, 0.82, 1.05);
-      pelvis.position.set(0, 0.78, -0.04);
-      body.add(pelvis);
+    const BEAST_HOME = { x: 0, y: 0.0, z: DOOR_Z - 2.35 };
+    const BEAST_FACE = { x: 0.05, y: -0.08, z: 2.82 };
 
-      const torsoGeo = new THREE.SphereGeometry(0.58, 32, 24);
-      torsoGeo.scale(1.22, 1.18, 0.95);
-      displaceGeo(torsoGeo, 0.08, 2.3, 2.4);
-      const torso = hideMesh(torsoGeo);
-      torso.position.set(0, 1.38, -0.02);
-      torso.rotation.x = 0.38;
-      body.add(torso);
-
-      const chest = hideMesh(displaceGeo(new THREE.SphereGeometry(0.48, 24, 18), 0.06, 2.6, 3.1));
-      chest.scale.set(1.45, 0.92, 1.05);
-      chest.position.set(0, 1.68, 0.18);
-      body.add(chest);
-
-      const haunchL = hideMesh(displaceGeo(new THREE.SphereGeometry(0.26, 16, 12), 0.04, 3.0, 3.6));
-      haunchL.scale.set(1.1, 1.2, 1.05);
-      haunchL.position.set(-0.32, 0.92, -0.12);
-      body.add(haunchL);
-      const haunchR = haunchL.clone();
-      haunchR.position.x = 0.32;
-      body.add(haunchR);
-
-      for (let i = 0; i < 8; i++) {
-        const ridge = hideMesh(displaceGeo(new THREE.SphereGeometry(0.07 + (i % 3) * 0.012, 10, 8), 0.016, 4.4, 4 + i), furMat);
-        ridge.scale.set(1.1, 0.7, 1.3);
-        ridge.position.set(0, 1.15 + i * 0.11, -0.42 - Math.sin(i * 0.35) * 0.04);
-        body.add(ridge);
-      }
-
-      const shoulderL = hideMesh(displaceGeo(new THREE.SphereGeometry(0.32, 18, 14), 0.055, 2.8, 5.2));
-      shoulderL.scale.set(1.35, 1.05, 1.15);
-      shoulderL.position.set(-0.62, 1.78, 0.02);
-      body.add(shoulderL);
-      const shoulderR = shoulderL.clone();
-      shoulderR.position.x = 0.62;
-      body.add(shoulderR);
-
-      for (let i = 0; i < 18; i++) {
-        const tuft = new THREE.Mesh(new THREE.ConeGeometry(0.025, 0.12 + hash(i) * 0.08, 5), furMat);
-        const side = i < 9 ? -1 : 1;
-        tuft.position.set(side * (0.42 + hash(i * 2.1) * 0.28), 1.72 + hash(i * 3.3) * 0.22, -0.08 + hash(i * 4.4) * 0.16);
-        tuft.rotation.set(-0.6, 0, side * 0.4);
-        body.add(tuft);
-      }
-
-      function makeArm(side) {
-        const arm = new THREE.Group();
-        arm.position.set(side * 0.72, 1.68, 0.06);
-        const upper = hideMesh(displaceGeo(new THREE.CylinderGeometry(0.13, 0.17, 0.72, 14, 10), 0.028, 3.6, 6 + side));
-        upper.position.y = -0.34;
-        arm.add(upper);
-        const elbow = hideMesh(displaceGeo(new THREE.SphereGeometry(0.13, 12, 10), 0.02, 4.2, 7 + side));
-        elbow.position.y = -0.72;
-        arm.add(elbow);
-        const fore = new THREE.Group();
-        fore.position.y = -0.72;
-        const foreMesh = hideMesh(displaceGeo(new THREE.CylinderGeometry(0.1, 0.14, 0.78, 14, 10), 0.024, 3.8, 8 + side));
-        foreMesh.position.y = -0.38;
-        fore.add(foreMesh);
-        const sinew = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.034, 0.7, 8), sinewMat);
-        sinew.position.set(side * 0.05, -0.36, 0.06);
-        fore.add(sinew);
-        const hand = new THREE.Group();
-        hand.position.y = -0.8;
-        const palm = hideMesh(displaceGeo(new THREE.SphereGeometry(0.14, 14, 10), 0.02, 4.4, 9 + side));
-        palm.scale.set(1.25, 0.72, 1.05);
-        hand.add(palm);
-        for (let i = 0; i < 4; i++) {
-          const finger = new THREE.Group();
-          const fx = (i - 1.5) * 0.055;
-          finger.position.set(fx, -0.05, 0.05);
-          const bone = hideMesh(displaceGeo(new THREE.CylinderGeometry(0.022, 0.03, 0.2, 8, 4), 0.006, 5.5, 10 + i));
-          bone.position.y = -0.1;
-          finger.add(bone);
-          const claw = new THREE.Mesh(new THREE.ConeGeometry(0.034, 0.48 + (i === 1 || i === 2 ? 0.12 : 0), 7), clawMat);
-          claw.position.set(0, -0.4, 0.06);
-          claw.rotation.x = 0.85;
-          finger.add(claw);
-          finger.rotation.z = (i - 1.5) * 0.14;
-          hand.add(finger);
-        }
-        const thumb = new THREE.Group();
-        thumb.position.set(side * 0.1, -0.02, 0.02);
-        const thumbClaw = new THREE.Mesh(new THREE.ConeGeometry(0.02, 0.22, 7), clawMat);
-        thumbClaw.position.set(0, -0.16, 0.02);
-        thumbClaw.rotation.x = 0.5;
-        thumb.add(thumbClaw);
-        thumb.rotation.z = side * 0.8;
-        hand.add(thumb);
-        fore.add(hand);
-        arm.add(fore);
-        arm.userData = { fore, hand };
-        return arm;
-      }
-
-      const armL = makeArm(-1);
-      const armR = makeArm(1);
-      body.add(armL);
-      body.add(armR);
-
-      function makeLeg(side) {
-        const leg = new THREE.Group();
-        leg.position.set(side * 0.24, 0.78, -0.02);
-        const thigh = hideMesh(displaceGeo(new THREE.CylinderGeometry(0.14, 0.18, 0.52, 12, 8), 0.028, 3.2, 12 + side));
-        thigh.position.y = -0.24;
-        thigh.rotation.x = 0.18;
-        leg.add(thigh);
-        const shin = hideMesh(displaceGeo(new THREE.CylinderGeometry(0.09, 0.13, 0.5, 12, 8), 0.02, 3.5, 13 + side));
-        shin.position.set(0, -0.68, 0.08);
-        shin.rotation.x = -0.28;
-        leg.add(shin);
-        const foot = hideMesh(displaceGeo(new THREE.SphereGeometry(0.12, 12, 8), 0.018, 4.0, 14 + side));
-        foot.scale.set(0.95, 0.42, 1.55);
-        foot.position.set(0, -0.94, 0.16);
-        leg.add(foot);
-        for (let i = 0; i < 3; i++) {
-          const claw = new THREE.Mesh(new THREE.ConeGeometry(0.018, 0.12, 6), clawMat);
-          claw.position.set((i - 1) * 0.045, -0.96, 0.32);
-          claw.rotation.x = 1.2;
-          leg.add(claw);
-        }
-        return leg;
-      }
-      body.add(makeLeg(-1));
-      body.add(makeLeg(1));
-
-      const neck = hideMesh(displaceGeo(new THREE.CylinderGeometry(0.18, 0.26, 0.36, 14, 8), 0.03, 3.4, 15));
-      neck.position.set(0, 1.78, 0.28);
-      neck.rotation.x = 0.72;
-      body.add(neck);
-      for (let i = 0; i < 10; i++) {
-        const mane = new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.16, 5), furMat);
-        mane.position.set((hash(i * 2.7) - 0.5) * 0.28, 1.88 + hash(i) * 0.16, 0.02 + hash(i * 3.1) * 0.12);
-        mane.rotation.x = -0.8;
-        body.add(mane);
-      }
-
-      const head = new THREE.Group();
-      head.position.set(0, 1.78, 0.52);
-      body.add(head);
-
-      const skullGeo = new THREE.SphereGeometry(0.34, 28, 22);
-      skullGeo.scale(1.08, 0.98, 1.08);
-      displaceGeo(skullGeo, 0.03, 3.2, 16);
-      const skull = hideMesh(skullGeo);
-      skull.position.set(0, 0.08, 0.02);
-      head.add(skull);
-
-      const brow = hideMesh(displaceGeo(new THREE.SphereGeometry(0.18, 16, 12), 0.02, 4.0, 17));
-      brow.scale.set(1.45, 0.42, 0.75);
-      brow.position.set(0, 0.16, 0.18);
-      head.add(brow);
-
-      const muzzle = hideMesh(displaceGeo(new THREE.SphereGeometry(0.16, 18, 14), 0.02, 3.6, 18));
-      muzzle.scale.set(1.05, 0.78, 2.15);
-      muzzle.position.set(0, -0.03, 0.4);
-      head.add(muzzle);
-
-      const nose = hideMesh(displaceGeo(new THREE.SphereGeometry(0.07, 12, 10), 0.01, 5, 18.5), sinewMat);
-      nose.scale.set(1.15, 0.7, 0.8);
-      nose.position.set(0, 0.02, 0.58);
-      head.add(nose);
-
-      function ear(side) {
-        const e = new THREE.Group();
-        e.position.set(side * 0.26, 0.3, -0.02);
-        const outer = hideMesh(displaceGeo(new THREE.ConeGeometry(0.14, 0.48, 8), 0.01, 5, 20 + side));
-        outer.rotation.z = side * -0.7;
-        outer.rotation.x = -1.05;
-        e.add(outer);
-        const inner = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.18, 7), sinewMat);
-        inner.position.set(0, -0.02, 0.02);
-        inner.rotation.z = side * -0.35;
-        inner.rotation.x = -0.55;
-        e.add(inner);
-        return e;
-      }
-      head.add(ear(-1));
-      head.add(ear(1));
-
-      function socket(x) {
-        const s = new THREE.Mesh(new THREE.SphereGeometry(0.08, 12, 10), socketMat);
-        s.scale.set(1.2, 0.95, 0.7);
-        s.position.set(x * 1.2, 0.07, 0.34);
-        head.add(s);
-        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.042, 10, 8), eyeMat);
-        eye.position.set(x * 1.2, 0.065, 0.39);
-        head.add(eye);
-        return eye;
-      }
-      const eyeL = socket(-0.11);
-      const eyeR = socket(0.11);
-
-      const jaw = new THREE.Group();
-      jaw.position.set(0, -0.12, 0.22);
-      head.add(jaw);
-      const jawMesh = hideMesh(displaceGeo(new THREE.SphereGeometry(0.16, 16, 12), 0.018, 3.8, 19));
-      jawMesh.scale.set(1.0, 0.48, 1.85);
-      jawMesh.position.set(0, -0.06, 0.26);
-      jaw.add(jawMesh);
-
-      function addTeeth(parent, y, z, count, flip, spread) {
-        for (let i = 0; i < count; i++) {
-          const t = (i / (count - 1) - 0.5) * spread;
-          const fang = i === 1 || i === count - 2;
-          const tooth = new THREE.Mesh(
-            new THREE.ConeGeometry(fang ? 0.022 : 0.014, fang ? 0.16 : 0.09 + hash(i * 2.2) * 0.04, 6),
-            toothMat
-          );
-          tooth.position.set(t, y, z + Math.abs(t) * 0.2);
-          tooth.rotation.x = flip ? Math.PI : 0;
-          tooth.rotation.z = t * 1.1;
-          parent.add(tooth);
-        }
-      }
-      addTeeth(head, -0.1, 0.42, 8, false, 0.2);
-      addTeeth(jaw, -0.02, 0.34, 8, true, 0.18);
-
-      root.userData = { body, head, jaw, armL, armR, eyeL, eyeR };
-      return root;
+    function samplePixel(data, w, h, u, v) {
+      const x = Math.max(0, Math.min(w - 1, Math.floor(u * (w - 1))));
+      const y = Math.max(0, Math.min(h - 1, Math.floor((1 - v) * (h - 1))));
+      const i = (y * w + x) * 4;
+      return { r: data[i], g: data[i + 1], b: data[i + 2], a: data[i + 3] / 255 };
     }
 
-    const beast = makeBeast();
-    scene.add(beast);
+    function buildRelief(texture) {
+      const image = texture.image;
+      const canvas = document.createElement("canvas");
+      canvas.width = image.width;
+      canvas.height = image.height;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(image, 0, 0);
+      const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
 
-    const BEAST_HOME = { x: 0, y: 0.0, z: DOOR_Z - 1.72 };
-    const BEAST_FACE = { x: 0, y: -0.04, z: 2.68 };
+      const aspect = image.width / image.height;
+      const height = 2.78;
+      const width = height * aspect;
+      const geo = new THREE.PlaneGeometry(width, height, 96, 116);
+      const pos = geo.attributes.position;
+      const uv = geo.attributes.uv;
+      const depths = new Float32Array(pos.count);
+      for (let i = 0; i < pos.count; i++) {
+        const u = uv.getX(i);
+        const v = uv.getY(i);
+        const px = samplePixel(pixels, canvas.width, canvas.height, u, v);
+        if (px.a < 0.28) {
+          depths[i] = 0;
+          continue;
+        }
+        const luma = (0.2126 * px.r + 0.7152 * px.g + 0.0722 * px.b) / 255;
+        const snout = Math.exp(-((u - 0.50) * (u - 0.50) * 11 + (v - 0.57) * (v - 0.57) * 13));
+        const claw = Math.exp(-((u - 0.20) * (u - 0.20) * 18 + (v - 0.27) * (v - 0.27) * 14));
+        depths[i] = px.a * (Math.pow(luma, 0.7) * 0.08 + snout * 0.11 + claw * 0.14);
+      }
+      const cols = 97;
+      const rows = 117;
+      for (let i = 0; i < pos.count; i++) {
+        const c = i % cols;
+        const r = Math.floor(i / cols);
+        let sum = 0;
+        let n = 0;
+        for (let oy = -1; oy <= 1; oy++) {
+          for (let ox = -1; ox <= 1; ox++) {
+            const nc = c + ox;
+            const nr = r + oy;
+            if (nc < 0 || nr < 0 || nc >= cols || nr >= rows) continue;
+            sum += depths[nr * cols + nc];
+            n++;
+          }
+        }
+        pos.setZ(i, sum / n);
+      }
+      geo.computeVertexNormals();
+
+      beastMat = new THREE.MeshStandardMaterial({
+        map: texture,
+        emissiveMap: texture,
+        emissive: new THREE.Color(0x241814),
+        emissiveIntensity: 0.28,
+        transparent: true,
+        alphaTest: 0.22,
+        roughness: 0.7,
+        metalness: 0.04,
+        side: THREE.FrontSide,
+        depthWrite: true
+      });
+      const mesh = new THREE.Mesh(geo, beastMat);
+      mesh.position.set(0, 1.42, 0);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      beast.add(mesh);
+
+      const eyeMatLocal = new THREE.MeshBasicMaterial({
+        color: 0xffb24a,
+        transparent: true,
+        opacity: 0.0,
+        depthWrite: false
+      });
+      [[-0.07, 1.78, 0.28], [0.08, 1.78, 0.28]].forEach((p) => {
+        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.028, 10, 8), eyeMatLocal.clone());
+        eye.position.set(p[0], p[1], p[2]);
+        beast.add(eye);
+        eyeGlints.push(eye);
+      });
+
+      beast.userData.mesh = mesh;
+      beastReady = true;
+      setBeastPose(0, 0, 0);
+    }
+
+    new THREE.TextureLoader().load(
+      "./therianthrope.png",
+      (texture) => {
+        texture.colorSpace = THREE.SRGBColorSpace;
+        texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+        buildRelief(texture);
+      },
+      undefined,
+      (err) => {
+        console.error("Failed to load therianthrope texture", err);
+      }
+    );
 
     function setBeastPose(lunge, jawOpen, slash) {
       const u = lunge;
+      const sway = Math.sin(u * Math.PI) * 0.07;
       beast.position.set(
-        THREE.MathUtils.lerp(BEAST_HOME.x, BEAST_FACE.x, u),
-        THREE.MathUtils.lerp(BEAST_HOME.y, BEAST_FACE.y, u) + Math.sin(u * Math.PI) * 0.12,
+        THREE.MathUtils.lerp(BEAST_HOME.x, BEAST_FACE.x, u) + sway * 0.35,
+        THREE.MathUtils.lerp(BEAST_HOME.y, BEAST_FACE.y, u) + Math.sin(u * Math.PI) * 0.08,
         THREE.MathUtils.lerp(BEAST_HOME.z, BEAST_FACE.z, u)
       );
-      beast.rotation.x = THREE.MathUtils.lerp(0.28, 0.02, u);
-      beast.userData.body.rotation.x = THREE.MathUtils.lerp(0.18, -0.02, u);
-      beast.userData.head.rotation.x = THREE.MathUtils.lerp(0.12, -0.08, u);
-      beast.userData.jaw.rotation.x = jawOpen * 1.05;
-      beast.userData.armL.rotation.set(
-        THREE.MathUtils.lerp(0.75, -1.05, slash),
-        0.45,
-        THREE.MathUtils.lerp(0.85, 1.22, slash)
-      );
-      beast.userData.armR.rotation.set(
-        THREE.MathUtils.lerp(0.75, -1.05, slash),
-        -0.45,
-        THREE.MathUtils.lerp(-0.85, -1.22, slash)
-      );
-      beast.userData.armL.userData.fore.rotation.x = THREE.MathUtils.lerp(0.7, -0.25, slash);
-      beast.userData.armR.userData.fore.rotation.x = THREE.MathUtils.lerp(0.7, -0.25, slash);
-      beast.userData.armL.userData.hand.rotation.x = THREE.MathUtils.lerp(0.2, -0.7, slash);
-      beast.userData.armR.userData.hand.rotation.x = THREE.MathUtils.lerp(0.2, -0.7, slash);
+      beast.rotation.x = THREE.MathUtils.lerp(0.08, -0.02, u);
+      beast.rotation.y = Math.sin(u * 7.5) * 0.05 * u;
+      beast.rotation.z = sway;
+      const scale = THREE.MathUtils.lerp(0.74, 1.02, u);
+      beast.scale.setScalar(scale);
+
+      const lurking = u < 0.12;
+      if (beastMat) {
+        beastMat.opacity = lurking ? 0.42 : 1;
+        beastMat.emissiveIntensity = lurking ? 0.06 : 0.26 + slash * 0.12;
+        beastMat.color.set(lurking ? 0x6a6662 : 0xffffff);
+      }
+      eyeGlints.forEach((eye) => {
+        eye.material.opacity = lurking ? 0.85 : 0;
+        eye.visible = lurking;
+      });
     }
-    setBeastPose(0, 0.12, 0);
+    setBeastPose(0, 0, 0);
 
     let yaw = 0;
     let pitch = 0;
@@ -1392,6 +1268,7 @@
     }
 
     function startScare() {
+      if (!beastReady) return;
       if (!userMuted) setSound(true);
       scarePhase = "crack";
       scareStart = performance.now();
@@ -1464,6 +1341,7 @@
 
       if (scarePhase === "crack") {
         doorOpen = Math.min(0.15, t / 0.22 * 0.15);
+        setBeastPose(0.05 + Math.sin(t * 9) * 0.01, 0, 0);
         const flicker = (Math.sin(t * 62) > 0.15 ? 1 : 0.08) * (0.4 + Math.random() * 0.6);
         ceilingLights.forEach((l) => { l.intensity = 2.35 * flicker; });
         ceilingGlows.forEach((g) => { g.material.emissiveIntensity = 0.72 * flicker; });
@@ -1495,9 +1373,13 @@
           g.material.emissive.set(strobe ? 0xffe8e8 : 0x220808);
           g.material.emissiveIntensity = strobe ? 2.4 : 0.1;
         });
-        scareKey.intensity = 3.4 + strobe * 1.6;
-        scareRim.intensity = 2.2;
-        scareKey.position.set(beast.position.x, 2.05, beast.position.z + 1.05);
+        scareKey.intensity = 4.2 + strobe * 2.4;
+        scareRim.intensity = 2.8;
+        scareKey.position.set(beast.position.x, 1.7, beast.position.z + 1.15);
+        if (beastMat) {
+          beastMat.color.set(strobe > 0.5 ? 0xfff4f0 : 0xff8a78);
+          beastMat.emissiveIntensity = strobe > 0.5 ? 0.42 : 0.18;
+        }
         flashEl.style.opacity = String(Math.max(0, 0.85 - (t - 0.7) * 3.2));
         shake = Math.max(0.15, 1 - (t - 0.7) * 1.4);
         fovKick = Math.max(0, 1 - (t - 0.7) * 1.8);
@@ -1573,7 +1455,7 @@
       );
       camera.lookAt(
         lookBase.x + yaw * 1.8 + sx * 0.4,
-        (scarePhase === "lunge" || scarePhase === "glitch" || scarePhase === "aftermath" || scarePhase === "hold" ? beast.position.y + 1.72 : lookBase.y) + pitch * 1.4 + sy * 0.3,
+        (scarePhase === "lunge" || scarePhase === "glitch" || scarePhase === "aftermath" || scarePhase === "hold" ? beast.position.y + 1.48 : lookBase.y) + pitch * 1.4 + sy * 0.3,
         scarePhase === "lunge" || scarePhase === "glitch" || scarePhase === "aftermath" || scarePhase === "hold" ? beast.position.z + 0.32 : lookBase.z
       );
       camera.fov = baseFov + fovKick * 14;
@@ -1606,20 +1488,22 @@
     }
 
     animate();
-    requestAnimationFrame(() => {
+    const bootWait = setInterval(() => {
+      if (!beastReady) return;
+      clearInterval(bootWait);
       boot.classList.add("gone");
       setTimeout(() => boot.remove(), 800);
-    });
+    }, 40);
 
     window.__corridor = {
       getDoorOpen: () => doorOpen,
       unlatch: () => unlatchBtn.click(),
-      isReady: () => true,
+      isReady: () => beastReady,
       scare: () => ({
         phase: scarePhase,
         t: scarePhase === "idle" ? 0 : (performance.now() - scareStart) / 1000,
         beastZ: beast.position.z,
-        jaw: beast.userData.jaw.rotation.x,
+        jaw: 0,
         button: unlatchBtn.textContent
       }),
       holdLunge: (u) => {
@@ -1627,9 +1511,15 @@
         doorOpen = 1;
         const p = Math.max(0, Math.min(1, u == null ? 0.84 : u));
         setBeastPose(p, 0.35 + p * 0.65, Math.min(1, 0.45 + p * 0.7));
-        scareKey.intensity = 2.6;
-        scareRim.intensity = 1.8;
-        scareKey.position.set(0.15, 1.7, beast.position.z + 1.25);
+        scareKey.intensity = 3.6;
+        scareRim.intensity = 2.2;
+        scareKey.position.set(0.1, 1.65, beast.position.z + 1.2);
+        if (beastMat) {
+          beastMat.opacity = 1;
+          beastMat.color.set(0xffffff);
+          beastMat.emissiveIntensity = 0.34;
+        }
+        eyeGlints.forEach((eye) => { eye.visible = false; });
         ceilingLights.forEach((l) => { l.intensity = 2.2; l.color.set(0xffe8e8); });
         amb.intensity = 0.48;
         hemi.intensity = 0.7;
