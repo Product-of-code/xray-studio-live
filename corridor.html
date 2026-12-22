@@ -192,15 +192,54 @@
       -webkit-tap-highlight-color: transparent;
     }
 
-    #unlatch {
-      min-width: min(220px, 62vw);
+    #hint {
+      position: fixed;
+      left: 16px;
+      right: 16px;
+      bottom: calc(78px + env(safe-area-inset-bottom, 0px));
+      z-index: 12;
+      pointer-events: none;
+      text-align: center;
+      color: rgba(236, 242, 248, 0.72);
+      font-size: 12px;
+      letter-spacing: 0.04em;
+      text-shadow: 0 2px 10px rgba(0, 0, 0, 0.8);
+      transition: opacity 0.6s ease;
+    }
+
+    #hint.gone { opacity: 0; }
+
+    #flashlight {
+      position: fixed;
+      width: 240px;
+      height: 240px;
+      margin: -120px 0 0 -120px;
+      border-radius: 50%;
+      pointer-events: none;
+      z-index: 8;
+      opacity: 0;
+      background:
+        radial-gradient(circle, rgba(255, 86, 62, 0.34) 0%, rgba(255, 36, 28, 0.14) 36%, transparent 70%);
+      mix-blend-mode: screen;
+      transition: opacity 0.18s ease;
+    }
+
+    #flashlight.on { opacity: 1; }
+
+    #unlatch, #roar {
+      min-width: min(148px, 38vw);
       min-height: 52px;
-      padding: 12px 22px;
+      padding: 12px 16px;
       border-radius: 999px;
-      font-size: 1rem;
+      font-size: 0.92rem;
       font-weight: 650;
       letter-spacing: 0.08em;
       text-transform: uppercase;
+    }
+
+    #roar {
+      border-color: rgba(226, 58, 50, 0.45);
+      background: rgba(48, 10, 12, 0.78);
     }
 
     #unlatch:active { background: rgba(28, 18, 20, 0.88); }
@@ -256,12 +295,16 @@
   <div class="vignette"></div>
   <div class="grain"></div>
   <div id="scareVignette"></div>
+  <div id="flashlight"></div>
   <div id="flash"></div>
   <div id="glitch"></div>
   <canvas id="static"></canvas>
   <div id="hud">[ SECTOR B-4 // CONTAINMENT ]<span class="rule"></span></div>
+  <div id="hint">Drag to aim light · Tap doors or beast to provoke</div>
+  <audio id="roarFallback" src="./beast-roar.mp3" preload="auto"></audio>
   <div id="dock">
     <button id="unlatch" type="button">Unlatch Doors</button>
+    <button id="roar" type="button">Roar</button>
     <button id="sound" type="button" aria-pressed="false" aria-label="Sound off" title="Sound">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M4 10v4h3.2L12 18V6L7.2 10H4z" fill="currentColor" stroke="none"/>
@@ -283,6 +326,10 @@
 
     const canvas = document.getElementById("view");
     const scareVideo = document.getElementById("scareVideo");
+    const roarBtn = document.getElementById("roar");
+    const roarFallback = document.getElementById("roarFallback");
+    const hintEl = document.getElementById("hint");
+    const flashlightEl = document.getElementById("flashlight");
     const boot = document.getElementById("boot");
     const unlatchBtn = document.getElementById("unlatch");
     const soundBtn = document.getElementById("sound");
@@ -746,33 +793,66 @@
     const yawMax = 0.18;
     const pitchMax = 0.12;
 
+    let tapStartX = 0;
+    let tapStartY = 0;
+    let tapStartT = 0;
+    let tapMoved = false;
+
+    function aimFlashlight(x, y) {
+      flashlightEl.style.left = x + "px";
+      flashlightEl.style.top = y + "px";
+      flashlightEl.classList.add("on");
+      parallaxX = (x / window.innerWidth - 0.5) * 2;
+      parallaxY = (y / window.innerHeight - 0.5) * 2;
+    }
+
     function onPointerDown(e) {
       if (e.target !== canvas) return;
+      unlockAudio();
       dragging = true;
+      tapMoved = false;
+      tapStartX = e.clientX;
+      tapStartY = e.clientY;
+      tapStartT = performance.now();
       lastX = e.clientX;
       lastY = e.clientY;
+      aimFlashlight(e.clientX, e.clientY);
       canvas.setPointerCapture(e.pointerId);
     }
     function onPointerMove(e) {
+      aimFlashlight(e.clientX, e.clientY);
       if (!dragging) return;
-      yaw = THREE.MathUtils.clamp(yaw - (e.clientX - lastX) * 0.0024, -yawMax, yawMax);
-      pitch = THREE.MathUtils.clamp(pitch - (e.clientY - lastY) * 0.002, -pitchMax, pitchMax);
+      const dx = e.clientX - lastX;
+      const dy = e.clientY - lastY;
+      if (Math.hypot(e.clientX - tapStartX, e.clientY - tapStartY) > 14) tapMoved = true;
+      if (scarePhase === "idle" || scarePhase === "done") {
+        yaw = THREE.MathUtils.clamp(yaw - dx * 0.0024, -yawMax, yawMax);
+        pitch = THREE.MathUtils.clamp(pitch - dy * 0.002, -pitchMax, pitchMax);
+      }
       lastX = e.clientX;
       lastY = e.clientY;
     }
-    function onPointerUp() { dragging = false; }
+    function onPointerUp(e) {
+      dragging = false;
+      flashlightEl.classList.remove("on");
+      if (!tapMoved && performance.now() - tapStartT < 380) provoke();
+    }
     canvas.addEventListener("pointerdown", onPointerDown);
     canvas.addEventListener("pointermove", onPointerMove);
     canvas.addEventListener("pointerup", onPointerUp);
     canvas.addEventListener("pointercancel", onPointerUp);
 
     let doorOpen = 0;
+    let doorBow = 0;
     let scarePhase = "idle";
     let scareStart = 0;
     let userMuted = false;
+    let interacted = false;
     let shake = 0;
     let fovKick = 0;
     let glitchAmt = 0;
+    let roarBuffer = null;
+    let roarLoadFailed = false;
 
     const audio = { ctx: null, master: null, humNodes: null, enabled: false };
 
@@ -815,6 +895,141 @@
       if (!audio.humNodes) return;
       try { audio.humNodes.o1.stop(); audio.humNodes.o2.stop(); } catch (err) {}
       audio.humNodes = null;
+    }
+
+    function unlockAudio() {
+      const ctx = ensureAudio();
+      if (ctx.state === "suspended") ctx.resume();
+      if (!interacted) {
+        interacted = true;
+        hintEl.classList.add("gone");
+        if (!userMuted) setSound(true);
+      } else if (!userMuted && ctx.state === "running") {
+        audio.master.gain.cancelScheduledValues(ctx.currentTime);
+        audio.master.gain.setValueAtTime(Math.max(audio.master.gain.value, 0.9), ctx.currentTime);
+      }
+    }
+
+    async function loadRoar() {
+      try {
+        const res = await fetch("./beast-roar.mp3");
+        const raw = await res.arrayBuffer();
+        const ctx = ensureAudio();
+        roarBuffer = await ctx.decodeAudioData(raw.slice(0));
+      } catch (err) {
+        roarLoadFailed = true;
+      }
+    }
+    loadRoar();
+
+    function playDoorSlam() {
+      if (userMuted) return;
+      const ctx = ensureAudio();
+      if (ctx.state === "suspended") ctx.resume();
+      const t = ctx.currentTime;
+      const noise = ctx.createBufferSource();
+      noise.buffer = noiseBuffer(ctx, 0.28);
+      const nf = ctx.createBiquadFilter();
+      nf.type = "bandpass";
+      nf.frequency.value = 520;
+      nf.Q.value = 0.8;
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(0.0001, t);
+      ng.gain.exponentialRampToValueAtTime(0.9, t + 0.004);
+      ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.26);
+      noise.connect(nf);
+      nf.connect(ng);
+      ng.connect(ctx.destination);
+      noise.start(t);
+
+      const metal = ctx.createOscillator();
+      metal.type = "square";
+      metal.frequency.setValueAtTime(190, t);
+      metal.frequency.exponentialRampToValueAtTime(62, t + 0.22);
+      const mg = ctx.createGain();
+      mg.gain.setValueAtTime(0.0001, t);
+      mg.gain.exponentialRampToValueAtTime(0.28, t + 0.003);
+      mg.gain.exponentialRampToValueAtTime(0.0001, t + 0.24);
+      metal.connect(mg);
+      mg.connect(ctx.destination);
+      metal.start(t);
+      metal.stop(t + 0.26);
+
+      const sub = ctx.createOscillator();
+      sub.type = "sine";
+      sub.frequency.setValueAtTime(48, t);
+      sub.frequency.exponentialRampToValueAtTime(28, t + 0.35);
+      const sg = ctx.createGain();
+      sg.gain.setValueAtTime(0.0001, t);
+      sg.gain.exponentialRampToValueAtTime(0.85, t + 0.01);
+      sg.gain.exponentialRampToValueAtTime(0.0001, t + 0.38);
+      sub.connect(sg);
+      sg.connect(ctx.destination);
+      sub.start(t);
+      sub.stop(t + 0.4);
+    }
+
+    function playRoar(open) {
+      if (userMuted) return;
+      unlockAudio();
+      const pitch = 0.93 + Math.random() * 0.11;
+      const ctx = audio.ctx;
+      if (roarBuffer && ctx) {
+        const src = ctx.createBufferSource();
+        src.buffer = roarBuffer;
+        src.playbackRate.value = pitch;
+        const gain = ctx.createGain();
+        gain.gain.value = open ? 1.22 : 0.92;
+        const comp = ctx.createDynamicsCompressor();
+        comp.threshold.value = -10;
+        comp.knee.value = 8;
+        comp.ratio.value = 10;
+        comp.attack.value = 0.003;
+        comp.release.value = 0.18;
+        let node = src;
+        if (!open) {
+          const lp = ctx.createBiquadFilter();
+          lp.type = "lowpass";
+          lp.frequency.value = 640;
+          lp.Q.value = 0.7;
+          src.connect(lp);
+          node = lp;
+        }
+        node.connect(gain);
+        gain.connect(comp);
+        comp.connect(ctx.destination);
+        src.start();
+        return;
+      }
+      roarFallback.muted = false;
+      roarFallback.volume = 1;
+      roarFallback.playbackRate = pitch;
+      try { roarFallback.currentTime = 0; } catch (err) {}
+      const attempt = roarFallback.play();
+      if (attempt && attempt.catch) attempt.catch(() => {});
+    }
+
+    function provoke() {
+      unlockAudio();
+      if (scarePhase === "video" || scarePhase === "arming") {
+        playRoar(true);
+        playDoorSlam();
+        flashEl.style.opacity = "0.7";
+        shake = 1.6;
+        fovKick = 1;
+        if (navigator.vibrate) navigator.vibrate([120, 40, 200]);
+        return;
+      }
+      if (scarePhase === "idle" || scarePhase === "done") {
+        playRoar(false);
+        playDoorSlam();
+        doorBow = 1;
+        doorOpen = 0.08;
+        shake = 1.45;
+        flashEl.style.opacity = "0.45";
+        burstSteam();
+        if (navigator.vibrate) navigator.vibrate([80, 30, 140]);
+      }
     }
 
     function setSound(on) {
@@ -1025,10 +1240,19 @@
 
     soundBtn.addEventListener("click", (e) => {
       e.stopPropagation();
+      unlockAudio();
       userMuted = !userMuted;
       scareVideo.muted = userMuted;
+      roarFallback.muted = userMuted;
       setSound(!userMuted);
     });
+
+    roarBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      provoke();
+    });
+
+    window.addEventListener("pointerdown", () => { unlockAudio(); }, { capture: true });
 
     function updateMuteUi() {
       const on = !userMuted && (audio.enabled || scarePhase === "video" || scarePhase === "arming");
@@ -1093,7 +1317,10 @@
       if (playAttempt && playAttempt.catch) {
         playAttempt.catch((err) => console.error("Scare video play failed", err));
       }
+      unlockAudio();
       if (!userMuted) setSound(true);
+      playRoar(true);
+      playDoorSlam();
       scarePhase = "arming";
       scareStart = performance.now();
       unlatchBtn.disabled = true;
@@ -1211,9 +1438,15 @@
       const now = performance.now();
       updateScare(now);
 
+      doorBow *= 0.9;
+      doorOpen = Math.max(doorOpen * (scarePhase === "idle" || scarePhase === "done" ? 0.86 : 1), 0);
       const openAmt = doorOpen;
       leftDoor.rotation.y = -openAmt * 1.18;
       rightDoor.rotation.y = openAmt * 1.18;
+      leftDoor.rotation.z = doorBow * 0.045;
+      rightDoor.rotation.z = -doorBow * 0.045;
+      leftDoor.position.z = DOOR_Z + 0.06 + doorBow * 0.05;
+      rightDoor.position.z = DOOR_Z + 0.06 + doorBow * 0.05;
 
       if (scarePhase === "idle" || scarePhase === "done") {
         const pulse = 0.72 + 0.28 * (0.5 + 0.5 * Math.sin(t * 1.35));
@@ -1293,8 +1526,12 @@
         videoPaused: scareVideo.paused,
         videoMuted: scareVideo.muted,
         videoOpacity: getComputedStyle(scareVideo).opacity,
-        button: unlatchBtn.textContent
-      })
+        button: unlatchBtn.textContent,
+        roarReady: !!roarBuffer || roarLoadFailed,
+        muted: userMuted
+      }),
+      roar: () => roarBtn.click(),
+      provoke: () => provoke()
     };
   </script>
 </body>
