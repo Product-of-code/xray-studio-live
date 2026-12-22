@@ -80,7 +80,7 @@
       z-index: 6;
       pointer-events: none;
       background: #000;
-      transform: scale(1.04);
+      transform: scale(1.05);
       transition: opacity 0.35s ease;
     }
 
@@ -93,17 +93,23 @@
       pointer-events: none;
       opacity: 0;
       background:
-        radial-gradient(ellipse at 50% 45%, transparent 42%, rgba(120, 0, 0, 0.18) 72%, rgba(90, 0, 0, 0.55) 100%);
+        radial-gradient(ellipse at 50% 45%, transparent 36%, rgba(140, 0, 0, 0.28) 68%, rgba(110, 0, 0, 0.72) 100%);
       transition: opacity 0.35s ease;
     }
 
     body.scare-live #scareVignette {
       opacity: 1;
-      animation: crimsonPulse 1.05s ease-in-out infinite;
+      animation: crimsonPulse 0.72s ease-in-out infinite;
+    }
+
+    body.scare-charge #scareVignette {
+      animation-duration: 0.38s;
+      background:
+        radial-gradient(ellipse at 50% 45%, transparent 28%, rgba(180, 0, 0, 0.42) 64%, rgba(140, 0, 0, 0.88) 100%);
     }
 
     @keyframes crimsonPulse {
-      0%, 100% { opacity: 0.55; }
+      0%, 100% { opacity: 0.48; }
       50% { opacity: 1; }
     }
 
@@ -1060,16 +1066,16 @@
       scareRim.intensity = 0;
       scareVideo.pause();
       scareVideo.classList.remove("show");
-      scareVideo.style.transform = "scale(1.04)";
-      document.body.classList.remove("scare-live");
+      scareVideo.style.transform = "scale(1.05)";
+      document.body.classList.remove("scare-live", "scare-charge");
       unlatchBtn.disabled = false;
       unlatchBtn.textContent = "Unlatch Doors";
     }
 
     function finishScare() {
       scareVideo.classList.remove("show");
-      document.body.classList.remove("scare-live");
-      scareVideo.style.transform = "scale(1.04)";
+      document.body.classList.remove("scare-live", "scare-charge");
+      scareVideo.style.transform = "scale(1.05)";
       scarePhase = "done";
       doorOpen = 0;
       unlatchBtn.disabled = false;
@@ -1093,7 +1099,9 @@
       unlatchBtn.disabled = true;
       playUnlatch();
       burstSteam();
-      flashEl.style.opacity = "0.55";
+      flashEl.style.opacity = "0.92";
+      shake = 1.35;
+      fovKick = 1;
       yaw = 0;
       pitch = 0;
       requestAnimationFrame(() => {
@@ -1114,12 +1122,25 @@
       }
     });
 
+    let parallaxX = 0;
+    let parallaxY = 0;
     window.addEventListener("pointermove", (e) => {
       if (scarePhase !== "video" && scarePhase !== "arming") return;
-      const nx = (e.clientX / window.innerWidth - 0.5) * 2;
-      const ny = (e.clientY / window.innerHeight - 0.5) * 2;
-      scareVideo.style.transform = "scale(1.04) translate(" + (nx * -10).toFixed(2) + "px, " + (ny * -8).toFixed(2) + "px)";
+      parallaxX = (e.clientX / window.innerWidth - 0.5) * 2;
+      parallaxY = (e.clientY / window.innerHeight - 0.5) * 2;
     });
+
+    function applyVideoMotion() {
+      if (scarePhase !== "video" && scarePhase !== "arming") return;
+      const vt = scareVideo.currentTime || 0;
+      const charge = vt >= 5.5 && vt <= 7.5;
+      document.body.classList.toggle("scare-charge", charge);
+      const amp = charge ? 11 : 5.5;
+      const jx = (Math.random() - 0.5) * amp + Math.sin(vt * 17.0) * (charge ? 4.5 : 2.2);
+      const jy = (Math.random() - 0.5) * amp * 0.8 + Math.cos(vt * 13.0) * (charge ? 3.6 : 1.8);
+      const scale = charge ? 1.08 : 1.05;
+      scareVideo.style.transform = "scale(" + scale + ") translate(" + (parallaxX * -14 + jx).toFixed(2) + "px, " + (parallaxY * -11 + jy).toFixed(2) + "px)";
+    }
 
     function resize() {
       const w = window.innerWidth;
@@ -1171,14 +1192,15 @@
     function updateScare(now) {
       if (scarePhase !== "arming" && scarePhase !== "video") return;
       const t = (now - scareStart) / 1000;
-      doorOpen = 0.03 + Math.abs(Math.sin(t * 36)) * 0.035;
-      const strobe = Math.sin(t * 22) > 0 ? 1 : 0.25;
-      lampLight.intensity = 6.4 * strobe;
-      lampSpot.intensity = 8.2 * strobe;
-      lampGlow.material.emissiveIntensity = 2.2 + strobe * 1.8;
-      scareKey.intensity = 2.4 * strobe;
-      flashEl.style.opacity = String(Math.max(0, 0.55 - t * 1.4));
-      shake = Math.max(0.08, 0.45 - t * 0.4);
+      doorOpen = 0.05 + Math.abs(Math.sin(t * 48)) * 0.07;
+      const strobe = Math.sin(t * 34) > 0 ? 1 : 0.12;
+      lampLight.intensity = 8.6 * strobe;
+      lampSpot.intensity = 11.0 * strobe;
+      lampGlow.material.emissiveIntensity = 2.8 + strobe * 2.6;
+      scareKey.intensity = 3.6 * strobe;
+      flashEl.style.opacity = String(Math.max(0, 0.92 - t * 1.8));
+      shake = Math.max(0.22, 1.35 - t * 1.1);
+      applyVideoMotion();
       if (scareVideo.ended) finishScare();
     }
 
@@ -1205,8 +1227,8 @@
       const breathY = Math.sin(t * 0.72) * 0.012;
       const breathX = Math.sin(t * 0.31) * 0.008;
       const driftZ = Math.sin(t * 0.19) * 0.01;
-      const sx = (Math.random() - 0.5) * 0.08 * shake;
-      const sy = (Math.random() - 0.5) * 0.07 * shake;
+      const sx = (Math.random() - 0.5) * 0.16 * shake;
+      const sy = (Math.random() - 0.5) * 0.14 * shake;
       camera.position.set(
         camBase.x + breathX + yaw * 0.35 + sx,
         camBase.y + breathY + pitch * 0.15 + sy,
@@ -1269,6 +1291,7 @@
         t: scarePhase === "idle" ? 0 : (performance.now() - scareStart) / 1000,
         videoTime: scareVideo.currentTime,
         videoPaused: scareVideo.paused,
+        videoMuted: scareVideo.muted,
         videoOpacity: getComputedStyle(scareVideo).opacity,
         button: unlatchBtn.textContent
       })
