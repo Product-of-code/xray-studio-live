@@ -1,0 +1,1274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no" />
+  <meta name="color-scheme" content="dark" />
+  <meta name="theme-color" content="#05070b" />
+  <title>Sector B-4 — Containment</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%2305070b'/%3E%3Crect x='8' y='6' width='16' height='20' fill='none' stroke='%238aa0b4' stroke-width='1.4'/%3E%3Crect x='13' y='3' width='6' height='3' fill='%23c41418'/%3E%3C/svg%3E" />
+  <style>
+    :root {
+      color-scheme: dark;
+      --crimson: #e23a32;
+      --hud: #c4453c;
+      --text: rgba(236, 242, 248, 0.94);
+      --muted: rgba(196, 210, 222, 0.62);
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      height: 100%;
+      overflow: hidden;
+      background: #05070b;
+      color: var(--text);
+      font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+    }
+
+    canvas#view {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      z-index: 1;
+      cursor: grab;
+      touch-action: none;
+    }
+
+    canvas#view:active { cursor: grabbing; }
+
+    .vignette {
+      position: fixed;
+      inset: 0;
+      z-index: 2;
+      pointer-events: none;
+      background:
+        radial-gradient(ellipse at 50% 42%, transparent 46%, rgba(0, 0, 0, 0.42) 100%),
+        linear-gradient(180deg, rgba(0, 0, 0, 0.32) 0%, transparent 16%, transparent 82%, rgba(0, 0, 0, 0.48) 100%);
+    }
+
+    .grain {
+      position: fixed;
+      inset: 0;
+      z-index: 3;
+      pointer-events: none;
+      opacity: 0.11;
+      mix-blend-mode: overlay;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.55'/%3E%3C/svg%3E");
+      animation: grainShift 0.45s steps(2) infinite;
+    }
+
+    @keyframes grainShift {
+      0% { transform: translate(0, 0); }
+      50% { transform: translate(-1.5%, 1%); }
+      100% { transform: translate(1%, -1%); }
+    }
+
+    #hud {
+      position: fixed;
+      top: calc(18px + env(safe-area-inset-top, 0px));
+      left: 0;
+      right: 0;
+      z-index: 5;
+      pointer-events: none;
+      text-align: center;
+      color: var(--hud);
+      font-size: clamp(11px, 3.1vw, 14px);
+      letter-spacing: 0.28em;
+      font-weight: 600;
+      text-shadow: 0 0 12px rgba(180, 30, 28, 0.45);
+    }
+
+    #hud .rule {
+      display: block;
+      width: 42px;
+      height: 1px;
+      margin: 10px auto 0;
+      background: rgba(196, 69, 60, 0.45);
+    }
+
+    #subtitle {
+      position: fixed;
+      left: 18px;
+      right: 18px;
+      bottom: calc(118px + env(safe-area-inset-bottom, 0px));
+      z-index: 6;
+      pointer-events: none;
+      text-align: center;
+      font-weight: 800;
+      font-size: clamp(18px, 5.4vw, 28px);
+      line-height: 1.22;
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
+      color: #f4f7fb;
+      text-shadow: 0 2px 18px rgba(0, 0, 0, 0.95), 0 0 28px rgba(0, 0, 0, 0.8);
+      opacity: 0;
+      transform: translateY(8px);
+      transition: opacity 1.5s ease, transform 1.5s ease;
+    }
+
+    #subtitle.show {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    #subtitle.late {
+      color: #ef3a32;
+      text-shadow: 0 2px 18px rgba(0, 0, 0, 0.9), 0 0 18px rgba(180, 20, 18, 0.35);
+    }
+
+    #dock {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 7;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      padding:
+        14px 18px
+        calc(16px + env(safe-area-inset-bottom, 0px));
+      pointer-events: none;
+    }
+
+    #dock button {
+      pointer-events: auto;
+      appearance: none;
+      border: 1px solid rgba(188, 210, 228, 0.22);
+      background: rgba(8, 12, 18, 0.72);
+      color: var(--text);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    #unlatch {
+      min-width: min(220px, 62vw);
+      min-height: 52px;
+      padding: 12px 22px;
+      border-radius: 999px;
+      font-size: 1rem;
+      font-weight: 650;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    #unlatch:active { background: rgba(28, 18, 20, 0.88); }
+
+    #sound {
+      width: 52px;
+      height: 52px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      padding: 0;
+    }
+
+    #sound svg { width: 22px; height: 22px; display: block; }
+    #sound[aria-pressed="true"] { border-color: rgba(226, 58, 50, 0.45); }
+    #sound .wave { opacity: 0.25; }
+    #sound[aria-pressed="true"] .wave { opacity: 1; }
+    #sound .slash { opacity: 1; }
+    #sound[aria-pressed="true"] .slash { opacity: 0; }
+
+    #boot {
+      position: fixed;
+      inset: 0;
+      z-index: 20;
+      display: grid;
+      place-items: center;
+      background: #05070b;
+      color: var(--muted);
+      letter-spacing: 0.22em;
+      font-size: 12px;
+      text-transform: uppercase;
+      transition: opacity 0.7s ease;
+    }
+
+    #boot.gone {
+      opacity: 0;
+      pointer-events: none;
+    }
+  </style>
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <canvas id="view"></canvas>
+  <div class="vignette"></div>
+  <div class="grain"></div>
+  <div id="hud">[ SECTOR B-4 // CONTAINMENT ]<span class="rule"></span></div>
+  <div id="subtitle" aria-live="polite"></div>
+  <div id="dock">
+    <button id="unlatch" type="button">Unlatch Doors</button>
+    <button id="sound" type="button" aria-pressed="false" aria-label="Sound off" title="Sound">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M4 10v4h3.2L12 18V6L7.2 10H4z" fill="currentColor" stroke="none"/>
+        <path class="wave" d="M15.2 9.2a4 4 0 0 1 0 5.6"/>
+        <path class="wave" d="M17.6 7a7 7 0 0 1 0 10"/>
+        <path class="slash" d="M16 8l5 8"/>
+      </svg>
+    </button>
+  </div>
+  <div id="boot">Loading containment</div>
+
+  <script type="module">
+    import * as THREE from "three";
+    import { Reflector } from "three/addons/objects/Reflector.js";
+    import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+    import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+    import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+    import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+
+    const canvas = document.getElementById("view");
+    const boot = document.getElementById("boot");
+    const subtitleEl = document.getElementById("subtitle");
+    const unlatchBtn = document.getElementById("unlatch");
+    const soundBtn = document.getElementById("sound");
+
+    const CORRIDOR_W = 3.35;
+    const CORRIDOR_H = 3.42;
+    const CORRIDOR_NEAR = 6.4;
+    const DOOR_Z = -2.55;
+    const DOOR_H = 2.78;
+    const DOOR_W = 1.28;
+    const DOOR_T = 0.11;
+
+    const renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: true,
+      alpha: false,
+      powerPreference: "high-performance"
+    });
+    renderer.setClearColor(0x05070b, 1);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.28;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2(0x070b12, 0.028);
+    scene.background = new THREE.Color(0x05070b);
+
+    const camera = new THREE.PerspectiveCamera(62, 1, 0.08, 40);
+    const camBase = { x: 0, y: 1.38, z: 4.55 };
+    const lookBase = { x: 0, y: 0.98, z: DOOR_Z };
+
+    const composer = new EffectComposer(renderer);
+    composer.addPass(new RenderPass(scene, camera));
+    const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.42, 0.55, 0.72);
+    composer.addPass(bloom);
+    composer.addPass(new OutputPass());
+
+    function hash(n) {
+      const x = Math.sin(n * 127.1 + 311.7) * 43758.5453;
+      return x - Math.floor(x);
+    }
+
+    function noise2(x, y) {
+      const xi = Math.floor(x);
+      const yi = Math.floor(y);
+      const xf = x - xi;
+      const yf = y - yi;
+      const u = xf * xf * (3 - 2 * xf);
+      const v = yf * yf * (3 - 2 * yf);
+      const a = hash(xi * 19.1 + yi * 47.7);
+      const b = hash((xi + 1) * 19.1 + yi * 47.7);
+      const c = hash(xi * 19.1 + (yi + 1) * 47.7);
+      const d = hash((xi + 1) * 19.1 + (yi + 1) * 47.7);
+      return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+    }
+
+    function fbm(x, y) {
+      let v = 0;
+      let a = 0.5;
+      let f = 1;
+      for (let i = 0; i < 5; i++) {
+        v += a * noise2(x * f, y * f);
+        a *= 0.5;
+        f *= 2.03;
+      }
+      return v;
+    }
+
+    function canvasTex(draw, w, h, repeatX, repeatY) {
+      const c = document.createElement("canvas");
+      c.width = w;
+      c.height = h;
+      const ctx = c.getContext("2d");
+      draw(ctx, w, h);
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(repeatX || 1, repeatY || 1);
+      tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+      tex.needsUpdate = true;
+      return tex;
+    }
+
+    function makeConcrete(opts) {
+      const base = opts.base;
+      const stain = opts.stain;
+      const seam = opts.seam !== false;
+      return canvasTex((ctx, w, h) => {
+        const img = ctx.createImageData(w, h);
+        const d = img.data;
+        for (let y = 0; y < h; y++) {
+          for (let x = 0; x < w; x++) {
+            const n = fbm(x * 0.035, y * 0.035);
+            const n2 = fbm(x * 0.11 + 20, y * 0.11);
+            const drip = Math.pow(fbm(x * 0.02, y * 0.008 + 8), 2.4);
+            const shade = 0.72 + n * 0.38 + n2 * 0.12 - drip * 0.22;
+            const i = (y * w + x) * 4;
+            d[i] = Math.max(0, Math.min(255, base[0] * shade + stain[0] * drip * 0.35));
+            d[i + 1] = Math.max(0, Math.min(255, base[1] * shade + stain[1] * drip * 0.28));
+            d[i + 2] = Math.max(0, Math.min(255, base[2] * shade + stain[2] * drip * 0.22));
+            d[i + 3] = 255;
+          }
+        }
+        ctx.putImageData(img, 0, 0);
+
+        if (seam) {
+          ctx.strokeStyle = "rgba(8, 12, 18, 0.38)";
+          ctx.lineWidth = 2;
+          for (let x = 0; x <= w; x += w / 4) {
+            ctx.beginPath();
+            ctx.moveTo(x + 0.5, 0);
+            ctx.lineTo(x + 0.5, h);
+            ctx.stroke();
+          }
+          for (let y = 0; y <= h; y += h / 5) {
+            ctx.beginPath();
+            ctx.moveTo(0, y + 0.5);
+            ctx.lineTo(w, y + 0.5);
+            ctx.stroke();
+          }
+        }
+
+        ctx.globalAlpha = 0.18;
+        for (let i = 0; i < 18; i++) {
+          const sx = hash(i * 3.1 + opts.seed) * w;
+          const sy = hash(i * 7.7 + opts.seed) * h;
+          const grd = ctx.createRadialGradient(sx, sy, 2, sx, sy, 40 + hash(i) * 70);
+          grd.addColorStop(0, "rgba(12, 10, 8, 0.7)");
+          grd.addColorStop(1, "rgba(12, 10, 8, 0)");
+          ctx.fillStyle = grd;
+          ctx.fillRect(sx - 90, sy - 90, 180, 180);
+        }
+        ctx.globalAlpha = 1;
+
+        ctx.strokeStyle = "rgba(20, 24, 28, 0.28)";
+        ctx.lineWidth = 1;
+        for (let i = 0; i < 9; i++) {
+          ctx.beginPath();
+          let x = hash(i * 11 + opts.seed) * w;
+          let y = hash(i * 5 + opts.seed) * h;
+          ctx.moveTo(x, y);
+          for (let k = 0; k < 8; k++) {
+            x += (hash(i * 13 + k) - 0.5) * 40;
+            y += 18 + hash(i * 17 + k) * 22;
+            ctx.lineTo(x, y);
+          }
+          ctx.stroke();
+        }
+      }, opts.size || 512, opts.size || 512, opts.rx || 2, opts.ry || 2);
+    }
+
+    function makeRoughMap(seed, wetBias) {
+      return canvasTex((ctx, w, h) => {
+        const img = ctx.createImageData(w, h);
+        const d = img.data;
+        for (let y = 0; y < h; y++) {
+          for (let x = 0; x < w; x++) {
+            const n = fbm(x * 0.04 + seed, y * 0.04);
+            const puddle = Math.pow(fbm(x * 0.018 + 4, y * 0.018 + seed), 1.8);
+            const v = Math.max(20, Math.min(255, (0.42 + n * 0.5 - puddle * wetBias) * 255));
+            const i = (y * w + x) * 4;
+            d[i] = d[i + 1] = d[i + 2] = v;
+            d[i + 3] = 255;
+          }
+        }
+        ctx.putImageData(img, 0, 0);
+      }, 512, 512, 2, 3);
+    }
+
+    function makeMetal(opts) {
+      return canvasTex((ctx, w, h) => {
+        const img = ctx.createImageData(w, h);
+        const d = img.data;
+        for (let y = 0; y < h; y++) {
+          for (let x = 0; x < w; x++) {
+            const n = fbm(x * 0.045 + opts.seed, y * 0.045);
+            const rust = Math.pow(fbm(x * 0.028 + 9, y * 0.022 + opts.seed), 1.55);
+            const streak = Math.pow(Math.max(0, fbm(x * 0.01, y * 0.07 + 3) - 0.42), 1.4);
+            const i = (y * w + x) * 4;
+            const steel = 0.62 + n * 0.32;
+            let r = opts.steel[0] * steel;
+            let g = opts.steel[1] * steel;
+            let b = opts.steel[2] * steel;
+            const rustAmt = Math.min(1, rust * opts.rust + streak * 0.55);
+            r = r * (1 - rustAmt) + opts.rustCol[0] * (0.62 + n * 0.35) * rustAmt;
+            g = g * (1 - rustAmt) + opts.rustCol[1] * (0.55 + n * 0.3) * rustAmt;
+            b = b * (1 - rustAmt) + opts.rustCol[2] * (0.48 + n * 0.25) * rustAmt;
+            d[i] = r;
+            d[i + 1] = g;
+            d[i + 2] = b;
+            d[i + 3] = 255;
+          }
+        }
+        ctx.putImageData(img, 0, 0);
+
+        ctx.strokeStyle = "rgba(10, 10, 12, 0.5)";
+        ctx.lineWidth = 8;
+        ctx.strokeRect(10, 10, w - 20, h - 20);
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = "rgba(20, 16, 14, 0.35)";
+        ctx.beginPath();
+        ctx.moveTo(18, h * 0.33);
+        ctx.lineTo(w - 18, h * 0.33);
+        ctx.moveTo(18, h * 0.66);
+        ctx.lineTo(w - 18, h * 0.66);
+        ctx.stroke();
+
+        ctx.globalAlpha = 0.28;
+        ctx.strokeStyle = "rgba(230, 220, 200, 0.4)";
+        ctx.lineWidth = 1;
+        for (let i = 0; i < 28; i++) {
+          ctx.beginPath();
+          const x = hash(i * 4.2 + opts.seed) * w;
+          const y = hash(i * 9.1 + opts.seed) * h;
+          ctx.moveTo(x, y);
+          ctx.lineTo(x + 12 + hash(i) * 50, y + (hash(i + 2) - 0.5) * 10);
+          ctx.stroke();
+        }
+        ctx.globalAlpha = 1;
+      }, 512, 1024, 1, 1);
+    }
+
+    function makePipeTex() {
+      return canvasTex((ctx, w, h) => {
+        const img = ctx.createImageData(w, h);
+        const d = img.data;
+        for (let y = 0; y < h; y++) {
+          for (let x = 0; x < w; x++) {
+            const n = fbm(x * 0.08, y * 0.08);
+            const rust = Math.pow(fbm(x * 0.04 + 2, y * 0.03), 1.6);
+            const i = (y * w + x) * 4;
+            const base = 70 + n * 40;
+            d[i] = base + rust * 70;
+            d[i + 1] = base * 0.78 + rust * 28;
+            d[i + 2] = base * 0.7 + rust * 10;
+            d[i + 3] = 255;
+          }
+        }
+        ctx.putImageData(img, 0, 0);
+      }, 256, 256, 2, 6);
+    }
+
+    const wallTex = makeConcrete({
+      base: [108, 128, 146],
+      stain: [42, 38, 34],
+      seed: 2.2,
+      rx: 1.4,
+      ry: 2.2
+    });
+    const ceilTex = makeConcrete({
+      base: [72, 84, 98],
+      stain: [28, 26, 24],
+      seed: 5.5,
+      rx: 1.6,
+      ry: 3.2
+    });
+    const floorTex = makeConcrete({
+      base: [52, 62, 72],
+      stain: [18, 16, 14],
+      seed: 8.1,
+      seam: true,
+      rx: 1.8,
+      ry: 3.4
+    });
+    const floorRough = makeRoughMap(1.4, 0.55);
+    const doorTex = makeMetal({
+      seed: 3.3,
+      steel: [92, 108, 122],
+      rust: 0.62,
+      rustCol: [148, 72, 32]
+    });
+    const doorInnerTex = makeMetal({
+      seed: 7.8,
+      steel: [110, 78, 48],
+      rust: 0.88,
+      rustCol: [168, 78, 28]
+    });
+    const pipeTex = makePipeTex();
+
+    const wallMat = new THREE.MeshStandardMaterial({
+      map: wallTex,
+      roughness: 0.86,
+      metalness: 0.04,
+      color: 0xc5d4e0
+    });
+    const ceilMat = new THREE.MeshStandardMaterial({
+      map: ceilTex,
+      roughness: 0.9,
+      metalness: 0.03,
+      color: 0xa8b6c4
+    });
+    const floorMat = new THREE.MeshStandardMaterial({
+      map: floorTex,
+      roughnessMap: floorRough,
+      roughness: 0.28,
+      metalness: 0.22,
+      color: 0x8a9aaa,
+      transparent: true,
+      opacity: 0.28,
+      depthWrite: false
+    });
+    const doorMat = new THREE.MeshStandardMaterial({
+      map: doorTex,
+      roughness: 0.48,
+      metalness: 0.62,
+      color: 0xd5dee6
+    });
+    const doorInnerMat = new THREE.MeshStandardMaterial({
+      map: doorInnerTex,
+      roughness: 0.58,
+      metalness: 0.48,
+      color: 0xe0b888
+    });
+    const darkMetal = new THREE.MeshStandardMaterial({
+      map: pipeTex,
+      roughness: 0.42,
+      metalness: 0.72,
+      color: 0x8a7a6c
+    });
+    const blackVoid = new THREE.MeshBasicMaterial({ color: 0x000000 });
+    const fixtureMat = new THREE.MeshStandardMaterial({
+      color: 0x1a1e24,
+      roughness: 0.4,
+      metalness: 0.7
+    });
+
+    const corridorLen = CORRIDOR_NEAR - DOOR_Z;
+    const corridorMidZ = (CORRIDOR_NEAR + DOOR_Z) * 0.5;
+
+    function addMesh(geo, mat, x, y, z, rx, ry, rz) {
+      const m = new THREE.Mesh(geo, mat);
+      m.position.set(x, y, z);
+      if (rx) m.rotation.x = rx;
+      if (ry) m.rotation.y = ry;
+      if (rz) m.rotation.z = rz;
+      m.castShadow = true;
+      m.receiveShadow = true;
+      scene.add(m);
+      return m;
+    }
+
+    const floorReflect = new Reflector(new THREE.PlaneGeometry(CORRIDOR_W, corridorLen), {
+      clipBias: 0.003,
+      textureWidth: 512,
+      textureHeight: 512,
+      color: 0x8ea0ae
+    });
+    floorReflect.rotation.x = -Math.PI / 2;
+    floorReflect.position.set(0, 0, corridorMidZ);
+    scene.add(floorReflect);
+
+    const floorOverlay = addMesh(
+      new THREE.PlaneGeometry(CORRIDOR_W, corridorLen),
+      floorMat,
+      0, 0.012, corridorMidZ,
+      -Math.PI / 2
+    );
+    floorOverlay.castShadow = false;
+    floorOverlay.renderOrder = 2;
+
+    addMesh(new THREE.PlaneGeometry(CORRIDOR_W, corridorLen), ceilMat, 0, CORRIDOR_H, corridorMidZ, Math.PI / 2);
+    addMesh(new THREE.PlaneGeometry(corridorLen, CORRIDOR_H), wallMat, -CORRIDOR_W / 2, CORRIDOR_H / 2, corridorMidZ, 0, Math.PI / 2);
+    addMesh(new THREE.PlaneGeometry(corridorLen, CORRIDOR_H), wallMat, CORRIDOR_W / 2, CORRIDOR_H / 2, corridorMidZ, 0, -Math.PI / 2);
+
+    const backWall = new THREE.Group();
+    scene.add(backWall);
+    const openingW = DOOR_W * 2 + 0.06;
+    const sideW = (CORRIDOR_W - openingW) * 0.5;
+    const headerH = CORRIDOR_H - DOOR_H;
+    const wallPiece = (w, h, x, y) => {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), wallMat);
+      m.position.set(x, y, DOOR_Z);
+      m.receiveShadow = true;
+      backWall.add(m);
+    };
+    wallPiece(sideW, CORRIDOR_H, -(openingW * 0.5 + sideW * 0.5), CORRIDOR_H / 2);
+    wallPiece(sideW, CORRIDOR_H, openingW * 0.5 + sideW * 0.5, CORRIDOR_H / 2);
+    wallPiece(openingW, headerH, 0, DOOR_H + headerH * 0.5);
+
+    const frameMat = new THREE.MeshStandardMaterial({
+      color: 0x2a3038,
+      roughness: 0.5,
+      metalness: 0.7
+    });
+    function frameBox(w, h, d, x, y, z) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), frameMat);
+      m.position.set(x, y, z);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      scene.add(m);
+      return m;
+    }
+    frameBox(0.12, DOOR_H + 0.08, 0.16, -openingW * 0.5, DOOR_H * 0.5, DOOR_Z + 0.02);
+    frameBox(0.12, DOOR_H + 0.08, 0.16, openingW * 0.5, DOOR_H * 0.5, DOOR_Z + 0.02);
+    frameBox(openingW + 0.12, 0.12, 0.16, 0, DOOR_H + 0.02, DOOR_Z + 0.02);
+
+    const voidRoom = new THREE.Group();
+    scene.add(voidRoom);
+    const voidDepth = 4.2;
+    const voidZ = DOOR_Z - voidDepth * 0.5 - 0.04;
+    const voidFloor = new THREE.Mesh(new THREE.PlaneGeometry(openingW + 0.4, voidDepth), blackVoid);
+    voidFloor.rotation.x = -Math.PI / 2;
+    voidFloor.position.set(0, 0.0, voidZ);
+    voidRoom.add(voidFloor);
+    const voidCeil = new THREE.Mesh(new THREE.PlaneGeometry(openingW + 0.4, voidDepth), blackVoid);
+    voidCeil.rotation.x = Math.PI / 2;
+    voidCeil.position.set(0, DOOR_H + 0.2, voidZ);
+    voidRoom.add(voidCeil);
+    const voidBack = new THREE.Mesh(new THREE.PlaneGeometry(openingW + 0.5, DOOR_H + 0.4), blackVoid);
+    voidBack.position.set(0, DOOR_H * 0.5, DOOR_Z - voidDepth);
+    voidRoom.add(voidBack);
+    const voidLeft = new THREE.Mesh(new THREE.PlaneGeometry(voidDepth, DOOR_H + 0.4), blackVoid);
+    voidLeft.rotation.y = Math.PI / 2;
+    voidLeft.position.set(-openingW * 0.5 - 0.05, DOOR_H * 0.5, voidZ);
+    voidRoom.add(voidLeft);
+    const voidRight = new THREE.Mesh(new THREE.PlaneGeometry(voidDepth, DOOR_H + 0.4), blackVoid);
+    voidRight.rotation.y = -Math.PI / 2;
+    voidRight.position.set(openingW * 0.5 + 0.05, DOOR_H * 0.5, voidZ);
+    voidRoom.add(voidRight);
+    const voidSeal = new THREE.Mesh(new THREE.PlaneGeometry(openingW, DOOR_H), blackVoid);
+    voidSeal.position.set(0, DOOR_H * 0.5, DOOR_Z - 0.08);
+    voidRoom.add(voidSeal);
+
+    function makeDoor(side) {
+      const group = new THREE.Group();
+      const hingeX = side * (DOOR_W + 0.01);
+      group.position.set(hingeX, 0, DOOR_Z + 0.06);
+
+      const leaf = new THREE.Group();
+      leaf.position.x = -side * DOOR_W * 0.5;
+      group.add(leaf);
+
+      const body = new THREE.Mesh(
+        new THREE.BoxGeometry(DOOR_W, DOOR_H, DOOR_T),
+        [doorMat, doorMat, doorMat, doorMat, doorMat, doorInnerMat]
+      );
+      body.position.y = DOOR_H * 0.5;
+      body.castShadow = true;
+      body.receiveShadow = true;
+      leaf.add(body);
+
+      const bandMat = new THREE.MeshStandardMaterial({
+        color: 0x3a3330,
+        roughness: 0.46,
+        metalness: 0.7
+      });
+      [0.22, 0.5, 0.78].forEach((t) => {
+        const band = new THREE.Mesh(new THREE.BoxGeometry(DOOR_W * 0.92, 0.09, 0.035), bandMat);
+        band.position.set(0, DOOR_H * t, DOOR_T * 0.5 + 0.02);
+        band.castShadow = true;
+        leaf.add(band);
+      });
+
+      const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.038, DOOR_W * 0.82, 12), darkMetal);
+      bar.rotation.z = Math.PI / 2;
+      bar.position.set(0, DOOR_H * 0.5, DOOR_T * 0.5 + 0.055);
+      bar.castShadow = true;
+      leaf.add(bar);
+
+      const handle = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.26, 0.07), darkMetal);
+      handle.position.set(-side * DOOR_W * 0.3, DOOR_H * 0.5, DOOR_T * 0.5 + 0.07);
+      leaf.add(handle);
+
+      const rivetGeo = new THREE.CylinderGeometry(0.018, 0.018, 0.02, 8);
+      for (let i = 0; i < 8; i++) {
+        const y = 0.22 + i * 0.34;
+        [-1, 1].forEach((sx) => {
+          const rivet = new THREE.Mesh(rivetGeo, darkMetal);
+          rivet.rotation.x = Math.PI / 2;
+          rivet.position.set(sx * DOOR_W * 0.42, y, DOOR_T * 0.5 + 0.012);
+          leaf.add(rivet);
+        });
+      }
+
+      for (let i = 0; i < 4; i++) {
+        const hinge = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.18, 0.06), darkMetal);
+        hinge.position.set(side * DOOR_W * 0.5 - side * 0.02, 0.38 + i * 0.68, DOOR_T * 0.5 + 0.03);
+        leaf.add(hinge);
+      }
+
+      scene.add(group);
+      return group;
+    }
+
+    const leftDoor = makeDoor(-1);
+    const rightDoor = makeDoor(1);
+
+    function pipe(radius, length, x, y, z, axis) {
+      const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, length, 12), darkMetal);
+      if (axis === "z") mesh.rotation.x = Math.PI / 2;
+      if (axis === "x") mesh.rotation.z = Math.PI / 2;
+      mesh.position.set(x, y, z);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      scene.add(mesh);
+      return mesh;
+    }
+
+    function elbow(x, y, z) {
+      const m = new THREE.Mesh(new THREE.SphereGeometry(0.07, 10, 10), darkMetal);
+      m.position.set(x, y, z);
+      m.castShadow = true;
+      scene.add(m);
+    }
+
+    pipe(0.07, corridorLen * 0.92, -CORRIDOR_W / 2 + 0.18, 0.48, corridorMidZ, "z");
+    pipe(0.05, corridorLen * 0.92, -CORRIDOR_W / 2 + 0.18, 2.95, corridorMidZ, "z");
+    pipe(0.06, corridorLen * 0.78, CORRIDOR_W / 2 - 0.2, 1.18, corridorMidZ + 0.3, "z");
+    pipe(0.085, CORRIDOR_H - 0.2, -CORRIDOR_W / 2 + 0.2, CORRIDOR_H / 2, 1.7, "y");
+    pipe(0.06, CORRIDOR_H - 0.35, -CORRIDOR_W / 2 + 0.34, CORRIDOR_H / 2, 1.7, "y");
+    elbow(-CORRIDOR_W / 2 + 0.2, 0.48, 1.7);
+    elbow(-CORRIDOR_W / 2 + 0.2, 2.95, 1.7);
+
+    const valve = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.02, 8, 16), darkMetal);
+    valve.position.set(-CORRIDOR_W / 2 + 0.32, 1.55, 1.7);
+    valve.rotation.y = Math.PI / 2;
+    scene.add(valve);
+
+    pipe(0.055, CORRIDOR_W * 0.72, 0.1, CORRIDOR_H - 0.16, 1.2, "x");
+    pipe(0.05, corridorLen * 0.95, -0.55, CORRIDOR_H - 0.14, corridorMidZ, "z");
+    pipe(0.05, corridorLen * 0.95, 0.62, CORRIDOR_H - 0.18, corridorMidZ, "z");
+    pipe(0.038, corridorLen * 0.9, 0.05, CORRIDOR_H - 0.22, corridorMidZ, "z");
+
+    const conduit = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.05, corridorLen * 0.9), fixtureMat);
+    conduit.position.set(CORRIDOR_W / 2 - 0.12, CORRIDOR_H - 0.28, corridorMidZ);
+    scene.add(conduit);
+
+    const junction = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.22, 0.08), fixtureMat);
+    junction.position.set(CORRIDOR_W / 2 - 0.08, 1.85, 0.4);
+    scene.add(junction);
+
+    const lampHousing = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.16, 0.12), fixtureMat);
+    lampHousing.position.set(0, DOOR_H + 0.22, DOOR_Z + 0.1);
+    scene.add(lampHousing);
+
+    const lampGlow = new THREE.Mesh(
+      new THREE.BoxGeometry(0.2, 0.1, 0.04),
+      new THREE.MeshStandardMaterial({
+        color: 0x3a0808,
+        emissive: 0xff1a14,
+        emissiveIntensity: 2.4,
+        roughness: 0.35,
+        metalness: 0.1
+      })
+    );
+    lampGlow.position.set(0, DOOR_H + 0.22, DOOR_Z + 0.17);
+    scene.add(lampGlow);
+
+    const lampLight = new THREE.PointLight(0xff2418, 4.8, 12, 1.45);
+    lampLight.position.set(0, DOOR_H + 0.18, DOOR_Z + 0.28);
+    lampLight.castShadow = true;
+    lampLight.shadow.mapSize.set(512, 512);
+    lampLight.shadow.bias = -0.004;
+    scene.add(lampLight);
+
+    const lampSpot = new THREE.SpotLight(0xff2a1c, 6.2, 11, 0.85, 0.48, 1.25);
+    lampSpot.position.copy(lampLight.position);
+    lampSpot.target.position.set(0, 0.05, 1.4);
+    lampSpot.castShadow = false;
+    scene.add(lampSpot);
+    scene.add(lampSpot.target);
+
+    function addCeilingFixture(z) {
+      const housing = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.06, 0.22), fixtureMat);
+      housing.position.set(0, CORRIDOR_H - 0.04, z);
+      scene.add(housing);
+      const glow = new THREE.Mesh(
+        new THREE.BoxGeometry(0.34, 0.02, 0.14),
+        new THREE.MeshStandardMaterial({
+          color: 0x8aa0b4,
+          emissive: 0x9bb4c8,
+          emissiveIntensity: 0.72,
+          roughness: 0.4
+        })
+      );
+      glow.position.set(0, CORRIDOR_H - 0.075, z);
+      scene.add(glow);
+      const light = new THREE.SpotLight(0xc5d8ea, 2.35, 9.5, 0.95, 0.55, 1.15);
+      light.position.set(0, CORRIDOR_H - 0.1, z);
+      light.target.position.set(0, 0, z);
+      light.castShadow = z > 1.5;
+      if (light.castShadow) light.shadow.mapSize.set(512, 512);
+      scene.add(light);
+      scene.add(light.target);
+      return light;
+    }
+
+    addCeilingFixture(2.6);
+    addCeilingFixture(0.4);
+    addCeilingFixture(-1.5);
+
+    const hemi = new THREE.HemisphereLight(0x6d86a0, 0x141820, 0.72);
+    scene.add(hemi);
+    const amb = new THREE.AmbientLight(0x2a3848, 0.42);
+    scene.add(amb);
+    const fill = new THREE.DirectionalLight(0x8aa0b4, 0.38);
+    fill.position.set(0.4, 2.4, 4.5);
+    scene.add(fill);
+    const corridorFill = new THREE.PointLight(0x8eabc4, 2.4, 10, 1.4);
+    corridorFill.position.set(0, 2.55, 1.1);
+    scene.add(corridorFill);
+    const doorWash = new THREE.PointLight(0x9bb0c4, 1.8, 6.5, 1.5);
+    doorWash.position.set(0, 1.7, -1.4);
+    scene.add(doorWash);
+
+    const dustCount = 160;
+    const dustPos = new Float32Array(dustCount * 3);
+    const dustVel = [];
+    for (let i = 0; i < dustCount; i++) {
+      dustPos[i * 3] = (hash(i * 1.7) - 0.5) * (CORRIDOR_W - 0.4);
+      dustPos[i * 3 + 1] = hash(i * 2.9) * (CORRIDOR_H - 0.3) + 0.1;
+      dustPos[i * 3 + 2] = DOOR_Z + 0.4 + hash(i * 4.1) * (corridorLen - 0.8);
+      dustVel.push({
+        x: (hash(i * 5.3) - 0.5) * 0.015,
+        y: 0.008 + hash(i * 6.1) * 0.018,
+        z: (hash(i * 7.7) - 0.5) * 0.01
+      });
+    }
+    const dustGeo = new THREE.BufferGeometry();
+    dustGeo.setAttribute("position", new THREE.BufferAttribute(dustPos, 3));
+    const dust = new THREE.Points(
+      dustGeo,
+      new THREE.PointsMaterial({
+        color: 0xc5d4e0,
+        size: 0.012,
+        transparent: true,
+        opacity: 0.28,
+        depthWrite: false,
+        sizeAttenuation: true
+      })
+    );
+    scene.add(dust);
+
+    let yaw = 0;
+    let pitch = 0;
+    let dragging = false;
+    let lastX = 0;
+    let lastY = 0;
+    const yawMax = 0.18;
+    const pitchMax = 0.12;
+
+    function onPointerDown(e) {
+      if (e.target !== canvas) return;
+      dragging = true;
+      lastX = e.clientX;
+      lastY = e.clientY;
+      canvas.setPointerCapture(e.pointerId);
+    }
+    function onPointerMove(e) {
+      if (!dragging) return;
+      const dx = e.clientX - lastX;
+      const dy = e.clientY - lastY;
+      lastX = e.clientX;
+      lastY = e.clientY;
+      yaw = THREE.MathUtils.clamp(yaw - dx * 0.0024, -yawMax, yawMax);
+      pitch = THREE.MathUtils.clamp(pitch - dy * 0.002, -pitchMax, pitchMax);
+    }
+    function onPointerUp() { dragging = false; }
+    canvas.addEventListener("pointerdown", onPointerDown);
+    canvas.addEventListener("pointermove", onPointerMove);
+    canvas.addEventListener("pointerup", onPointerUp);
+    canvas.addEventListener("pointercancel", onPointerUp);
+
+    let doorsWantedOpen = false;
+    let doorOpen = 0;
+    let doorBusy = false;
+    let doorAnimFrom = 0;
+    let doorAnimTo = 0;
+    let doorAnimStart = 0;
+    let subtitleTimers = [];
+
+    function clearSubtitleTimers() {
+      subtitleTimers.forEach((id) => clearTimeout(id));
+      subtitleTimers = [];
+    }
+
+    function showSubtitleSequence() {
+      clearSubtitleTimers();
+      subtitleEl.classList.remove("show", "late");
+      subtitleEl.textContent = "To be able to kill without tears and remorse...";
+      subtitleTimers.push(setTimeout(() => {
+        subtitleEl.classList.add("show");
+      }, 1100));
+      subtitleTimers.push(setTimeout(() => {
+        subtitleEl.classList.remove("show");
+      }, 6400));
+      subtitleTimers.push(setTimeout(() => {
+        subtitleEl.classList.add("late");
+        subtitleEl.textContent = "makes no sense.";
+        subtitleEl.classList.add("show");
+      }, 8200));
+      subtitleTimers.push(setTimeout(() => {
+        subtitleEl.classList.remove("show");
+      }, 12400));
+    }
+
+    const audio = {
+      ctx: null,
+      master: null,
+      humNodes: null,
+      enabled: false
+    };
+
+    function ensureAudio() {
+      if (!audio.ctx) {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        audio.ctx = new Ctx();
+        audio.master = audio.ctx.createGain();
+        audio.master.gain.value = 0.0001;
+        audio.master.connect(audio.ctx.destination);
+      }
+      if (audio.ctx.state === "suspended") audio.ctx.resume();
+      return audio.ctx;
+    }
+
+    function startHum() {
+      const ctx = audio.ctx;
+      if (!ctx || audio.humNodes) return;
+      const humGain = ctx.createGain();
+      humGain.gain.value = 0.045;
+      const filter = ctx.createBiquadFilter();
+      filter.type = "lowpass";
+      filter.frequency.value = 180;
+      const o1 = ctx.createOscillator();
+      o1.type = "sine";
+      o1.frequency.value = 46;
+      const o2 = ctx.createOscillator();
+      o2.type = "sine";
+      o2.frequency.value = 47.4;
+      const o3 = ctx.createOscillator();
+      o3.type = "triangle";
+      o3.frequency.value = 92;
+      const o3g = ctx.createGain();
+      o3g.gain.value = 0.18;
+      o1.connect(filter);
+      o2.connect(filter);
+      o3.connect(o3g);
+      o3g.connect(filter);
+      filter.connect(humGain);
+      humGain.connect(audio.master);
+
+      const bufferSize = 2 * ctx.sampleRate;
+      const noiseBuf = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+      const data = noiseBuf.getChannelData(0);
+      for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+      const noise = ctx.createBufferSource();
+      noise.buffer = noiseBuf;
+      noise.loop = true;
+      const nFilter = ctx.createBiquadFilter();
+      nFilter.type = "bandpass";
+      nFilter.frequency.value = 240;
+      nFilter.Q.value = 0.7;
+      const nGain = ctx.createGain();
+      nGain.gain.value = 0.012;
+      noise.connect(nFilter);
+      nFilter.connect(nGain);
+      nGain.connect(audio.master);
+
+      o1.start();
+      o2.start();
+      o3.start();
+      noise.start();
+      audio.humNodes = { o1, o2, o3, noise, humGain };
+    }
+
+    function stopHum() {
+      if (!audio.humNodes) return;
+      try {
+        audio.humNodes.o1.stop();
+        audio.humNodes.o2.stop();
+        audio.humNodes.o3.stop();
+        audio.humNodes.noise.stop();
+      } catch (err) {}
+      audio.humNodes = null;
+    }
+
+    function envGain(ctx, start, attack, hold, release, peak) {
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, start);
+      g.gain.exponentialRampToValueAtTime(peak, start + attack);
+      g.gain.setValueAtTime(peak, start + attack + hold);
+      g.gain.exponentialRampToValueAtTime(0.0001, start + attack + hold + release);
+      g.connect(audio.master);
+      return g;
+    }
+
+    function playUnlatch() {
+      if (!audio.enabled) return;
+      const ctx = ensureAudio();
+      const t = ctx.currentTime;
+      const g = envGain(ctx, t, 0.004, 0.04, 0.18, 0.55);
+      const osc = ctx.createOscillator();
+      osc.type = "square";
+      osc.frequency.setValueAtTime(180, t);
+      osc.frequency.exponentialRampToValueAtTime(70, t + 0.12);
+      const bp = ctx.createBiquadFilter();
+      bp.type = "bandpass";
+      bp.frequency.value = 420;
+      bp.Q.value = 2.4;
+      osc.connect(bp);
+      bp.connect(g);
+      osc.start(t);
+      osc.stop(t + 0.28);
+
+      const noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 0.2, ctx.sampleRate);
+      const nd = noiseBuf.getChannelData(0);
+      for (let i = 0; i < nd.length; i++) nd[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / nd.length, 2);
+      const noise = ctx.createBufferSource();
+      noise.buffer = noiseBuf;
+      const ng = envGain(ctx, t, 0.002, 0.02, 0.16, 0.4);
+      const nf = ctx.createBiquadFilter();
+      nf.type = "highpass";
+      nf.frequency.value = 900;
+      noise.connect(nf);
+      nf.connect(ng);
+      noise.start(t);
+
+      const clank = ctx.createOscillator();
+      clank.type = "triangle";
+      clank.frequency.setValueAtTime(920, t + 0.05);
+      clank.frequency.exponentialRampToValueAtTime(240, t + 0.22);
+      const cg = envGain(ctx, t + 0.05, 0.003, 0.03, 0.2, 0.28);
+      clank.connect(cg);
+      clank.start(t + 0.05);
+      clank.stop(t + 0.32);
+    }
+
+    function playDoorGrind(duration) {
+      if (!audio.enabled) return;
+      const ctx = ensureAudio();
+      const t = ctx.currentTime + 0.28;
+      const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * duration), ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < data.length; i++) {
+        const n = Math.random() * 2 - 1;
+        const grind = Math.sin(i * 0.035) * 0.35;
+        data[i] = n * 0.55 + grind;
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const filter = ctx.createBiquadFilter();
+      filter.type = "bandpass";
+      filter.frequency.setValueAtTime(180, t);
+      filter.frequency.linearRampToValueAtTime(140, t + duration);
+      filter.Q.value = 1.1;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.16, t + 0.35);
+      g.gain.setValueAtTime(0.14, t + duration - 0.5);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + duration);
+      src.connect(filter);
+      filter.connect(g);
+      g.connect(audio.master);
+      src.start(t);
+
+      const rumble = ctx.createOscillator();
+      rumble.type = "sawtooth";
+      rumble.frequency.setValueAtTime(38, t);
+      rumble.frequency.linearRampToValueAtTime(32, t + duration);
+      const rg = ctx.createGain();
+      rg.gain.setValueAtTime(0.0001, t);
+      rg.gain.exponentialRampToValueAtTime(0.05, t + 0.4);
+      rg.gain.exponentialRampToValueAtTime(0.0001, t + duration);
+      const rf = ctx.createBiquadFilter();
+      rf.type = "lowpass";
+      rf.frequency.value = 90;
+      rumble.connect(rf);
+      rf.connect(rg);
+      rg.connect(audio.master);
+      rumble.start(t);
+      rumble.stop(t + duration + 0.05);
+    }
+
+    function playWaterDrop() {
+      if (!audio.enabled) return;
+      const ctx = ensureAudio();
+      const t = ctx.currentTime;
+      const makeDrop = (when, gainAmt) => {
+        const osc = ctx.createOscillator();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(1480, when);
+        osc.frequency.exponentialRampToValueAtTime(420, when + 0.09);
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, when);
+        g.gain.exponentialRampToValueAtTime(gainAmt, when + 0.008);
+        g.gain.exponentialRampToValueAtTime(0.0001, when + 0.22);
+        osc.connect(g);
+        g.connect(audio.master);
+        osc.start(when);
+        osc.stop(when + 0.25);
+      };
+      makeDrop(t, 0.22);
+      makeDrop(t + 0.28, 0.09);
+      makeDrop(t + 0.62, 0.04);
+      makeDrop(t + 1.05, 0.018);
+    }
+
+    function setSound(on) {
+      audio.enabled = on;
+      soundBtn.setAttribute("aria-pressed", on ? "true" : "false");
+      soundBtn.setAttribute("aria-label", on ? "Sound on" : "Sound off");
+      if (on) {
+        const ctx = ensureAudio();
+        audio.master.gain.cancelScheduledValues(ctx.currentTime);
+        audio.master.gain.linearRampToValueAtTime(0.9, ctx.currentTime + 0.25);
+        startHum();
+      } else if (audio.ctx) {
+        audio.master.gain.cancelScheduledValues(audio.ctx.currentTime);
+        audio.master.gain.linearRampToValueAtTime(0.0001, audio.ctx.currentTime + 0.15);
+        setTimeout(stopHum, 180);
+      }
+    }
+
+    soundBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      setSound(!audio.enabled);
+    });
+
+    const DOOR_TIME = 4.6;
+    unlatchBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (doorBusy) return;
+      doorsWantedOpen = !doorsWantedOpen;
+      doorBusy = true;
+      doorAnimFrom = doorOpen;
+      doorAnimTo = doorsWantedOpen ? 1 : 0;
+      doorAnimStart = performance.now();
+      unlatchBtn.disabled = true;
+      if (doorsWantedOpen) {
+        playUnlatch();
+        playDoorGrind(DOOR_TIME);
+        unlatchBtn.textContent = "Close Doors";
+        showSubtitleSequence();
+        subtitleTimers.push(setTimeout(() => playWaterDrop(), 6800));
+      } else {
+        playUnlatch();
+        playDoorGrind(DOOR_TIME * 0.85);
+        unlatchBtn.textContent = "Unlatch Doors";
+        clearSubtitleTimers();
+        subtitleEl.classList.remove("show");
+      }
+    });
+
+    function resize() {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      const pr = Math.min(window.devicePixelRatio || 1, 1.6);
+      renderer.setPixelRatio(pr);
+      renderer.setSize(w, h, true);
+      composer.setPixelRatio(pr);
+      composer.setSize(w, h);
+      camera.aspect = w / h;
+      camera.fov = w < h ? 64 : 50;
+      camera.updateProjectionMatrix();
+      bloom.setSize(w, h);
+    }
+    window.addEventListener("resize", resize);
+    resize();
+
+    const clock = new THREE.Clock();
+    let lastDoor = 0;
+
+    function easeInOut(t) {
+      return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+    }
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05);
+      const t = clock.elapsedTime;
+
+      if (doorBusy) {
+        const dur = DOOR_TIME * 1000 * Math.max(0.2, Math.abs(doorAnimTo - doorAnimFrom));
+        const u = Math.min(1, (performance.now() - doorAnimStart) / dur);
+        doorOpen = doorAnimFrom + (doorAnimTo - doorAnimFrom) * u;
+        if (u >= 1) {
+          doorOpen = doorAnimTo;
+          doorBusy = false;
+          unlatchBtn.disabled = false;
+        }
+      }
+      const openAmt = easeInOut(doorOpen);
+      leftDoor.rotation.y = -openAmt * 0.98;
+      rightDoor.rotation.y = openAmt * 0.98;
+      lastDoor = doorOpen;
+
+      const pulse = 0.72 + 0.28 * (0.5 + 0.5 * Math.sin(t * 1.35));
+      lampLight.intensity = 3.8 * pulse;
+      lampSpot.intensity = 5.4 * pulse;
+      lampGlow.material.emissiveIntensity = 1.7 + pulse * 1.4;
+
+      const breathY = Math.sin(t * 0.72) * 0.012;
+      const breathX = Math.sin(t * 0.31) * 0.008;
+      const driftZ = Math.sin(t * 0.19) * 0.01;
+      camera.position.set(
+        camBase.x + breathX + yaw * 0.35,
+        camBase.y + breathY + pitch * 0.15,
+        camBase.z + driftZ
+      );
+      camera.lookAt(
+        lookBase.x + yaw * 1.8,
+        lookBase.y + pitch * 1.4,
+        lookBase.z
+      );
+
+      const pos = dust.geometry.attributes.position.array;
+      for (let i = 0; i < dustCount; i++) {
+        pos[i * 3] += dustVel[i].x * dt;
+        pos[i * 3 + 1] += dustVel[i].y * dt;
+        pos[i * 3 + 2] += dustVel[i].z * dt;
+        if (pos[i * 3 + 1] > CORRIDOR_H - 0.1) pos[i * 3 + 1] = 0.12;
+        if (pos[i * 3] > CORRIDOR_W * 0.45) pos[i * 3] = -CORRIDOR_W * 0.45;
+        if (pos[i * 3] < -CORRIDOR_W * 0.45) pos[i * 3] = CORRIDOR_W * 0.45;
+      }
+      dust.geometry.attributes.position.needsUpdate = true;
+
+      composer.render();
+    }
+
+    animate();
+    requestAnimationFrame(() => {
+      boot.classList.add("gone");
+      setTimeout(() => boot.remove(), 800);
+    });
+
+    window.__corridor = {
+      getDoorOpen: () => doorOpen,
+      unlatch: () => unlatchBtn.click(),
+      isReady: () => true
+    };
+  </script>
+</body>
+</html>
